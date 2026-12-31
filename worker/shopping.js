@@ -29,6 +29,22 @@ export function listings(data) {
   }
   return rows.slice(0, 10);
 }
+// One shared rolling limit across all allowed users and worker instances.
+// Store only timestamps. Reserve before contacting the provider, even on failure.
+export async function reserve(db, now = Date.now()) {
+  const cutoff = now - 31 * 86400000;
+  await db
+    .prepare("DELETE FROM searches WHERE requested <= ?")
+    .bind(cutoff)
+    .run();
+  const result = await db
+    .prepare(
+      "INSERT INTO searches(requested) SELECT ? WHERE (SELECT COUNT(*) FROM searches) < 240",
+    )
+    .bind(now)
+    .run();
+  return result.meta.changes === 1;
+}
 export default {
   async fetch(req, env) {
     if (req.headers.get("Origin") !== origin)
@@ -73,6 +89,8 @@ export default {
           .includes(uid)
       )
         return reply(403);
+      if (!env.QUOTA) return reply(503);
+      if (!(await reserve(env.QUOTA))) return reply(429);
       const params = new URLSearchParams({
         engine: "google_shopping",
         q: query,

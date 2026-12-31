@@ -1,4 +1,4 @@
-import { Shopping } from "./shopping";
+import { Shopping, ShoppingNotice } from "./shopping";
 import { identify, prices, resolveCode } from "./catalog";
 import snapshot from "./prices.json";
 import { ReviewReceipt } from "./receipt";
@@ -410,33 +410,37 @@ function App({ user, data }) {
     comparison = baskets(l.items, activeShops, pin);
   function searchBox() {
     return (
-      <form
-        className="search"
-        onSubmit={(e) => {
-          e.preventDefault();
-          lookup(q);
-        }}
-      >
-        <Search />
-        <input
-          aria-label="Search product"
-          maxLength="1500"
-          value={q}
-          onChange={(e) => query(e.target.value)}
-          placeholder={t(
-            "Search a product or paste a link",
-            "उत्पाद खोजें या लिंक डालें",
-          )}
-          required
-        />
-        <button type="button" aria-label="Voice search" onClick={speak}>
-          <Mic />
-        </button>
-        <button className="primary" aria-label="Compare">
-          <span>{t("Compare", "तुलना")}</span>
-          <ArrowRight />
-        </button>
-      </form>
+      <>
+        {" "}
+        <form
+          className="search"
+          onSubmit={(e) => {
+            e.preventDefault();
+            lookup(q);
+          }}
+        >
+          <Search />
+          <input
+            aria-label="Search product"
+            maxLength="1500"
+            value={q}
+            onChange={(e) => query(e.target.value)}
+            placeholder={t(
+              "Search a product or paste a link",
+              "उत्पाद खोजें या लिंक डालें",
+            )}
+            required
+          />
+          <button type="button" aria-label="Voice search" onClick={speak}>
+            <Mic />
+          </button>
+          <button className="primary" aria-label="Compare">
+            <span>{t("Compare", "तुलना")}</span>
+            <ArrowRight />
+          </button>
+        </form>
+        <ShoppingNotice t={t} />
+      </>
     );
   }
   function listPicker() {

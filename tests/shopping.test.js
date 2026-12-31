@@ -1,7 +1,39 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker from "../worker/shopping.js";
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
+import worker, { reserve } from "../worker/shopping.js";
+function quota() {
+  const db = new DatabaseSync(":memory:");
+  db.exec(
+    readFileSync(new URL("../worker/schema.sql", import.meta.url), "utf8"),
+  );
+  return {
+    prepare(sql) {
+      return {
+        bind(value) {
+          return {
+            run() {
+              return { meta: db.prepare(sql).run(value) };
+            },
+          };
+        },
+      };
+    },
+  };
+}
+test("shared 31 day cap and expiry", async () => {
+  const db = quota(),
+    now = Date.now();
+  const results = await Promise.all(
+    Array.from({ length: 245 }, () => reserve(db, now)),
+  );
+  assert.equal(results.filter(Boolean).length, 240);
+  assert.equal(await reserve(db, now + 30 * 86400000), false);
+  assert.equal(await reserve(db, now + 31 * 86400000), true);
+});
 const env = {
+  QUOTA: quota(),
   FIREBASE_API_KEY: "test",
   ALLOWED_UIDS: "owner",
   SERPAPI_KEY: "private",
