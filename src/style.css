@@ -1027,3 +1027,38 @@ body:has(dialog[open]) {
   color: var(--v);
   padding: 10px 0;
 }
+.family-item {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.family-item .start {
+  display: flex;
+  justify-content: flex-start;
+}
+.family-item .start strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.family-item .tick {
+  display: grid;
+  place-items: center;
+}
+.family-item section {
+  margin-top: 10px;
+  padding: 14px;
+  background: #faf9fd;
+  border-radius: 12px;
+}
+.family-item small,
+.family-item p {
+  margin: 6px 0;
+}
+.family-item .line {
+  margin: 0;
+}
+.family-item .link svg {
+  width: 15px;
+}
+.member-form input {
+  flex: 1;
+}

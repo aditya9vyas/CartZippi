@@ -1,3 +1,4 @@
+import { FamilyItem } from "./family-item";
 import React, { useState, useEffect } from "react";
 import { initializeApp } from "firebase/app";
 import {
@@ -21,6 +22,7 @@ import {
   getFirestore,
   connectFirestoreEmulator,
   arrayUnion,
+  FieldPath,
   writeBatch,
   doc,
   getDocFromServer,
@@ -375,6 +377,7 @@ export function Account({ user, t, saving, syncError, retry }) {
 }
 const uuid = () => crypto.randomUUID();
 export function Family({ user, l, t, toast, open, importList }) {
+  const [loading, wait] = useState(!!user);
   const [room, select] = useState(""),
     [data, view] = useState(null),
     [code, setCode] = useState(""),
@@ -388,9 +391,14 @@ export function Family({ user, l, t, toast, open, importList }) {
       { includeMetadataChanges: true },
       (s) => {
         if (s.metadata.hasPendingWrites || s.metadata.fromCache) return;
-        select(s.data()?.room || "");
+        const id = s.data()?.room || "";
+        select(id);
+        if (!id) wait(false);
       },
-      issue,
+      (e) => {
+        issue(e);
+        wait(false);
+      },
     );
   }, [user]);
   useEffect(() => {
@@ -400,7 +408,10 @@ export function Family({ user, l, t, toast, open, importList }) {
     if (!room || !user) return;
     return onSnapshot(
       group(room),
+      { includeMetadataChanges: true },
       (s) => {
+        if (s.metadata.fromCache || s.metadata.hasPendingWrites) return;
+        wait(false);
         const roomData = s.data();
         if (!roomData) return view(null);
         const items = roomData.items
@@ -422,10 +433,21 @@ export function Family({ user, l, t, toast, open, importList }) {
       },
       () => {
         view(null);
+        wait(false);
         setNotice("This shared list is no longer available.");
       },
     );
   }, [room, user]);
+  function display(uid) {
+    const alias = data?.aliases?.[uid];
+    const label =
+      typeof alias === "string" && alias
+        ? alias
+        : uid === data?.owner
+          ? t("Owner", "मालिक")
+          : t("Member", "सदस्य");
+    return label + " · " + (uid === user.uid ? t("You", "आप") : uid.slice(-6));
+  }
   const payload = l.items.map(({ name, qty }) => ({
     name,
     qty,
@@ -582,6 +604,8 @@ export function Family({ user, l, t, toast, open, importList }) {
               {t("Account settings", "खाता सेटिंग्स")}
             </button>
           </>
+        ) : loading ? (
+          <p>{t("Opening your family list…", "परिवार की सूची खुल रही है…")}</p>
         ) : !data ? (
           <>
             <button
@@ -608,6 +632,35 @@ export function Family({ user, l, t, toast, open, importList }) {
         ) : (
           <>
             <h3>{data.name}</h3>
+            <form
+              className="line member-form"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const alias = e.currentTarget.elements.alias.value.trim();
+                if (!alias) return;
+                try {
+                  await updateDoc(
+                    group(room),
+                    new FieldPath("aliases", user.uid),
+                    alias,
+                  );
+                  toast(t("Name shared with family", "परिवार में नाम सहेजा"));
+                } catch (e) {
+                  issue(e);
+                }
+              }}
+            >
+              <input
+                key={data.aliases?.[user.uid] || "new"}
+                name="alias"
+                maxLength="36"
+                required
+                aria-label="Family nickname"
+                defaultValue={data.aliases?.[user.uid] || ""}
+                placeholder={t("Your family nickname", "परिवार में आपका नाम")}
+              />
+              <button className="link">{t("Save name", "नाम सहेजें")}</button>
+            </form>
             <p>
               {data.items.filter((i) => i.done).length} / {data.items.length}{" "}
               {t("collected", "लिए गए")} · {data.members.length}{" "}
@@ -636,41 +689,13 @@ export function Family({ user, l, t, toast, open, importList }) {
               {l.name}
             </button>
             {data.items.map((i) => (
-              <div key={i.id}>
-                <div className="line">
-                  <button
-                    className="grow start"
-                    onClick={() =>
-                      modify((items) =>
-                        items.map((x) =>
-                          x.id === i.id ? { ...x, done: !x.done } : x,
-                        ),
-                      ).catch(issue)
-                    }
-                  >
-                    {i.done ? "✅" : "☐"} {String(i.name)} × {Number(i.qty)}
-                  </button>
-                  <button
-                    onClick={() => {
-                      const note = prompt(
-                        "Item note or replacement suggestion",
-                        i.note,
-                      );
-                      if (note != null)
-                        modify((items) =>
-                          items.map((x) =>
-                            x.id === i.id
-                              ? { ...x, note: note.slice(0, 300) }
-                              : x,
-                          ),
-                        ).catch(issue);
-                    }}
-                  >
-                    {t("Note", "संदेश")}
-                  </button>
-                </div>
-                <small>{String(i.note || "")}</small>
-              </div>
+              <FamilyItem
+                key={i.id}
+                entry={i}
+                members={data.members}
+                uid={user.uid}
+                {...{ display, t, modify, issue }}
+              />
             ))}
             <form
               className="add"
@@ -783,7 +808,7 @@ export function Family({ user, l, t, toast, open, importList }) {
                         }).catch(issue)
                       }
                     >
-                      Remove {m.slice(-6)}
+                      {t("Remove", "हटाएँ")} {display(m)}
                     </button>
                   ))}
               </>
@@ -791,10 +816,10 @@ export function Family({ user, l, t, toast, open, importList }) {
               <button
                 className="danger wide"
                 onClick={async () => {
-                  await updateDoc(group(room), {
-                    members: arrayRemove(user.uid),
-                  });
-                  await deleteDoc(doc(db, "links", user.uid));
+                  const batch = writeBatch(db);
+                  batch.update(group(room), { members: arrayRemove(user.uid) });
+                  batch.delete(doc(db, "links", user.uid));
+                  await batch.commit().catch(issue);
                 }}
               >
                 Leave

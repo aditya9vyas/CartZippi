@@ -46,6 +46,20 @@ try {
   await button(b, "Join").click();
   await b.getByRole("button", { name: /Family tea/ }).click();
   await a.getByText(/1 \/ 1 collected/).waitFor();
+  await b.getByLabel("Family nickname").fill("Papa");
+  await button(b, "Save name").click();
+  await button(a, "Details").click();
+  const option = a.getByRole("option", { name: /Papa/ });
+  await option.waitFor({ state: "attached" });
+  await a
+    .getByLabel("Assign item")
+    .selectOption(await option.getAttribute("value"));
+  await b.getByText(/Assigned to.*Papa/).waitFor();
+  await button(b, "Details").click();
+  await b.getByLabel("Suggest a replacement").fill("Darjeeling tea");
+  await button(b, "Save details").click();
+  await button(a, "Approve").click();
+  await b.getByRole("button", { name: /Darjeeling tea/ }).waitFor();
   await b.locator("input[name=title]").fill("Salt");
   await b.locator(".add button").click();
   await a.getByRole("button", { name: /Salt/ }).waitFor();

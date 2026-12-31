@@ -2,14 +2,17 @@ import { chromium } from "@playwright/test";
 import { preview, createServer } from "vite";
 import assert from "node:assert/strict";
 const live = process.env.CZ_PRODUCTION_SMOKE === "yes";
-const server = live
-  ? await preview({
-      preview: { host: "127.0.0.1", port: 5198, strictPort: true },
-    })
-  : await createServer({
-      mode: "emulator",
-      server: { host: "127.0.0.1", port: 5198, strictPort: true },
-    });
+const hosted = live && process.env.CZ_HOSTED === "yes";
+const server = hosted
+  ? null
+  : live
+    ? await preview({
+        preview: { host: "127.0.0.1", port: 5198, strictPort: true },
+      })
+    : await createServer({
+        mode: "emulator",
+        server: { host: "127.0.0.1", port: 5198, strictPort: true },
+      });
 if (!live) await server.listen();
 const browser = await chromium.launch({ channel: "chrome" });
 const click = (p, name) =>
@@ -21,7 +24,9 @@ async function page() {
   p.setDefaultTimeout(live ? 25000 : 7000);
   p.on("pageerror", (e) => errors.push(e.message));
   p.on("dialog", (d) => d.accept());
-  await p.goto("http://127.0.0.1:5198");
+  await p.goto(
+    hosted ? "https://cartzippi-aditya9vyas.web.app" : "http://127.0.0.1:5198",
+  );
   return p;
 }
 async function login(p, credentials, signup = false) {
@@ -87,6 +92,21 @@ try {
   await click(b, "Join");
   await b.getByRole("button", { name: /Shared tea/ }).click();
   await a.getByText(/1 \/ 2 collected/).waitFor();
+  await b.getByLabel("Family nickname").fill("Papa");
+  await click(b, "Save name");
+  await a.getByRole("button", { name: /Remove Papa/ }).waitFor();
+  await a.getByRole("button", { name: "Details" }).last().click();
+  const option = a.getByRole("option", { name: /Papa/ });
+  await a
+    .getByLabel("Assign item")
+    .selectOption(await option.getAttribute("value"));
+  await b.getByText(/Assigned to.*Papa/).waitFor();
+  await b.getByRole("button", { name: "Details" }).last().click();
+  await b.getByLabel("Suggest a replacement").fill("Alternative tea");
+  await click(b, "Save details");
+  await click(a, "Approve");
+  await b.getByRole("button", { name: /Alternative tea/ }).waitFor();
+  console.log("Nickname, assignment and replacement passed");
   await a.getByRole("button", { name: /Remove / }).click();
   await b.getByText(/no longer available/).waitFor();
   await click(a, "End sharing");
@@ -103,7 +123,7 @@ try {
     for (const entry of accounts) await cleanup(entry);
   } finally {
     await browser.close();
-    await server.httpServer?.close();
+    await server?.httpServer?.close();
     if (!live) await server.close();
   }
 }

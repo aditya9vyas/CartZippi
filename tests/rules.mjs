@@ -61,6 +61,10 @@ try {
   );
   await assertSucceeds(join(b, "b"));
   await assertFails(join(c, "c"));
+  await assertSucceeds(updateDoc(g(b), { "aliases.b": "Papa" }));
+  await assertSucceeds(updateDoc(g(a), { "aliases.a": "Aditya" }));
+  await assertFails(updateDoc(g(b), { "aliases.a": "Impersonation" }));
+  await assertFails(updateDoc(g(c), { "aliases.c": "Stranger" }));
   await assertSucceeds(updateDoc(g(b), { items: [{ name: "milk" }] }));
   await assertFails(updateDoc(g(b), { owner: "b" }));
   await assertFails(updateDoc(g(b), { members: arrayUnion("c") }));
