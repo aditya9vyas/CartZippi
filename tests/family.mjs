@@ -49,6 +49,15 @@ try {
   await b.locator("input[name=title]").fill("Salt");
   await b.locator(".add button").click();
   await a.getByRole("button", { name: /Salt/ }).waitFor();
+  await b.context().setOffline(true);
+  await a.locator("input[name=title]").fill("Coffee");
+  await a.locator(".add button").click();
+  await a.getByRole("button", { name: /Coffee/ }).waitFor();
+  await b.context().setOffline(false);
+  await b.reload();
+  await b.getByText("Personal account").waitFor();
+  await button(b, "Family").click();
+  await b.getByRole("button", { name: /Coffee/ }).waitFor();
   await a.getByRole("button", { name: /Remove / }).click();
   await b.getByText(/no longer available/).waitFor();
   assert.equal(await b.getByRole("button", { name: /Family tea/ }).count(), 0);

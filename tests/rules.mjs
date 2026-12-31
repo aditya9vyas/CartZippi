@@ -45,6 +45,20 @@ try {
     batch.delete(inv(db));
     return batch.commit();
   };
+  const expired = crypto.randomUUID();
+  await setDoc(doc(a, "invites", expired), {
+    room: "one",
+    owner: "a",
+    expires: Timestamp.fromMillis(Date.now() - 1000),
+  });
+  await assertFails(getDoc(doc(b, "invites", expired)));
+  await assertFails(
+    setDoc(doc(b, "invites", crypto.randomUUID()), {
+      room: "one",
+      owner: "b",
+      expires: Timestamp.fromMillis(Date.now() + 1000),
+    }),
+  );
   await assertSucceeds(join(b, "b"));
   await assertFails(join(c, "c"));
   await assertSucceeds(updateDoc(g(b), { items: [{ name: "milk" }] }));
