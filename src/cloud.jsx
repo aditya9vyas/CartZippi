@@ -2,6 +2,11 @@ import React, { useState, useEffect } from "react";
 import { initializeApp } from "firebase/app";
 import {
   getAuth,
+  sendPasswordResetEmail,
+  deleteUser,
+  EmailAuthProvider,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
   connectAuthEmulator,
   onAuthStateChanged,
   createUserWithEmailAndPassword,
@@ -18,7 +23,7 @@ import {
   arrayUnion,
   writeBatch,
   doc,
-  getDoc,
+  getDocFromServer,
   onSnapshot,
   setDoc,
   updateDoc,
@@ -45,7 +50,27 @@ if (testing) {
 }
 const ready = auth && setPersistence(auth, browserSessionPersistence);
 const profile = (u) => doc(db, "private", u.uid);
-export const save = (u, data) => setDoc(profile(u), { data });
+// Each login has its own queue. Reject stale edits instead of overwriting another device.
+const sessions = new WeakMap();
+export async function save(u, data) {
+  const s = sessions.get(u);
+  if (!s) throw Error("missing session");
+  const write = async () => {
+    if (auth.currentUser !== u) throw Error("changed session");
+    const next = crypto.randomUUID();
+    await runTransaction(db, async (tx) => {
+      const ref = profile(u);
+      const previous = await tx.get(ref);
+      if ((previous.data()?.revision ?? null) !== s.revision)
+        throw Error("conflict");
+      tx.set(ref, { data, revision: next });
+    });
+    s.revision = next;
+  };
+  const pending = s.queue.then(write, write);
+  s.queue = pending;
+  await pending;
+}
 export function connect(load, toast) {
   if (!auth || (!testing && import.meta.env.VITE_AUTH !== "enabled")) return;
   return onAuthStateChanged(auth, async (u) => {
@@ -54,48 +79,198 @@ export function connect(load, toast) {
       return;
     }
     try {
-      const r = await getDoc(profile(u));
-      if (auth.currentUser?.uid === u.uid) load(u, r.data()?.data);
+      const r = await getDocFromServer(profile(u));
+      if (auth.currentUser === u) {
+        sessions.set(u, {
+          queue: Promise.resolve(),
+          revision: r.data()?.revision ?? null,
+        });
+        load(u, r.data()?.data);
+      }
     } catch {
       toast("Could not load account. Using guest mode.");
-      await signOut(auth);
+      if (auth.currentUser === u) await signOut(auth);
     }
   });
 }
-export function Account({ user, t }) {
-  const [err, error] = useState(""),
-    [signup, mode] = useState(false);
-  async function login(fn) {
-    error("");
+export function Account({ user, t, saving, syncError, retry }) {
+  const [message, note] = useState(""),
+    [signup, mode] = useState(false),
+    [busy, pending] = useState(false),
+    [remove, confirmRemoval] = useState(false);
+  async function run(fn) {
+    if (busy) return;
+    pending(true);
+    note("");
     try {
       await ready;
       await fn();
     } catch (e) {
-      error(
-        t(
-          "Sign-in unavailable. Check your details or use guest mode.",
-          "साइन इन नहीं हुआ। अतिथि मोड इस्तेमाल करें।",
-        ) +
-          " " +
-          (e.code || ""),
+      const errors = {
+        "auth/invalid-credential": t(
+          "Check your email and password.",
+          "ईमेल और पासवर्ड जाँचें।",
+        ),
+        "auth/email-already-in-use": t(
+          "Try signing in with this address.",
+          "इस ईमेल से साइन इन करें।",
+        ),
+        "auth/network-request-failed": t(
+          "Check your internet connection.",
+          "इंटरनेट जाँचें।",
+        ),
+        "auth/popup-blocked": t(
+          "Allow pop-ups to sign in with Google.",
+          "Google के लिए पॉप-अप की अनुमति दें।",
+        ),
+        "auth/too-many-requests": t(
+          "Too many attempts. Try later.",
+          "कुछ देर बाद फिर कोशिश करें।",
+        ),
+        "auth/popup-closed-by-user": t(
+          "Google sign-in cancelled.",
+          "Google साइन इन रद्द हुआ।",
+        ),
+        "auth/requires-recent-login": t(
+          "Sign in again to delete this account.",
+          "खाता हटाने के लिए फिर साइन इन करें।",
+        ),
+      };
+      note(
+        errors[e.code] || t("Could not finish. Try again.", "फिर से प्रयास करें।"),
       );
+    } finally {
+      pending(false);
     }
   }
-  if (user)
+  const alert = message && <p role="status">{message}</p>;
+  if (user) {
+    const google = user.providerData.some((p) => p.providerId === "google.com");
     return (
       <>
-        <p>{user.email}</p>
-        <button className="secondary" onClick={() => signOut(auth)}>
-          {t("Sign out", "साइन आउट")}
-        </button>
+        <p className="identity">{user.email}</p>
+        {syncError && (
+          <div role="alert">
+            <p>{syncError}</p>
+            <button className="secondary" onClick={retry}>
+              {t("Retry save", "फिर सहेजें")}
+            </button>
+          </div>
+        )}
+        <div className="line">
+          <button
+            disabled={saving || busy}
+            className="secondary"
+            onClick={() => {
+              if (
+                !syncError ||
+                confirm(
+                  t(
+                    "Unsaved edits will be lost. Sign out?",
+                    "बिना सहेजे बदलाव हटेंगे। साइन आउट करें?",
+                  ),
+                )
+              )
+                run(() => signOut(auth));
+            }}
+          >
+            {t("Sign out", "साइन आउट")}
+          </button>
+          <button
+            className="link"
+            disabled={saving || busy}
+            onClick={() => confirmRemoval(!remove)}
+          >
+            {remove ? t("Cancel", "रद्द करें") : t("Delete account", "खाता हटाएँ")}
+          </button>
+        </div>
+        {remove && (
+          <form
+            className="summary"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const pass = e.currentTarget.elements.password?.value;
+              if (
+                !confirm(
+                  t(
+                    "Permanently delete your account and private data?",
+                    "खाता और निजी डेटा हमेशा के लिए हटाएँ?",
+                  ),
+                )
+              )
+                return;
+              run(async () => {
+                if (google)
+                  await reauthenticateWithPopup(user, new GoogleAuthProvider());
+                else
+                  await reauthenticateWithCredential(
+                    user,
+                    EmailAuthProvider.credential(user.email, pass),
+                  );
+                const link = doc(db, "links", user.uid);
+                const connection = await getDocFromServer(link);
+                const room = connection.data()?.room;
+                const batch = writeBatch(db);
+                if (room) {
+                  const ref = doc(db, "groups", room);
+                  let snap;
+                  try {
+                    snap = await getDocFromServer(ref);
+                  } catch (e) {
+                    if (e.code !== "permission-denied") throw e;
+                  }
+                  if (snap?.exists()) {
+                    if (snap.data().owner === user.uid) {
+                      note(
+                        t(
+                          "End sharing in Family before deleting the owner account.",
+                          "पहले परिवार में साझा करना बंद करें।",
+                        ),
+                      );
+                      return;
+                    }
+                    batch.update(ref, { members: arrayRemove(user.uid) });
+                  }
+                }
+                batch.delete(link);
+                batch.delete(profile(user));
+                await batch.commit();
+                await deleteUser(user);
+              });
+            }}
+          >
+            <p>
+              {t(
+                "Deletes your private data and removes you from your family. Copies and contributions already shared with others remain.",
+                "निजी डेटा हटेगा और आप परिवार से हटेंगे। साझा की गई सामग्री रह सकती है।",
+              )}
+            </p>
+            {!google && (
+              <label>
+                {t("Confirm password", "पासवर्ड की पुष्टि")}
+                <input
+                  required
+                  type="password"
+                  autoComplete="current-password"
+                  name="password"
+                />
+              </label>
+            )}
+            <button className="danger wide" disabled={busy || saving}>
+              {t("Permanently delete account", "खाता हमेशा के लिए हटाएँ")}
+            </button>
+          </form>
+        )}
+        {alert}
       </>
     );
+  }
   if (!app || (!testing && import.meta.env.VITE_AUTH !== "enabled"))
     return (
       <p>
         {t(
-          "Guest mode · Account sync is not connected yet.",
-          "अतिथि मोड · खाता सिंक अभी उपलब्ध नहीं है।",
+          "Guest mode · Account sync is unavailable.",
+          "अतिथि मोड · खाता सिंक उपलब्ध नहीं।",
         )}
       </p>
     );
@@ -103,46 +278,98 @@ export function Account({ user, t }) {
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        const f = new FormData(e.target);
-        login(() =>
+        const f = new FormData(e.currentTarget);
+        run(() =>
           (signup
             ? createUserWithEmailAndPassword
             : signInWithEmailAndPassword)(
             auth,
-            f.get("email"),
+            f.get("email").trim(),
             f.get("password"),
           ),
         );
       }}
     >
-      <label>
-        Email
-        <input name="email" type="email" required />
-      </label>
-      <label>
-        {t("Password", "पासवर्ड")}
-        <input minLength="8" name="password" type="password" required />
-      </label>
-      <button className="primary wide">
-        {signup ? t("Create account", "खाता बनाएँ") : t("Sign in", "साइन इन")}
-      </button>
-      <button type="button" className="link" onClick={() => mode(!signup)}>
-        {signup
-          ? t("Existing account", "पहले से खाता है")
-          : t("New account", "नया खाता")}
-      </button>
-      {import.meta.env.VITE_GOOGLE === "enabled" && (
+      <p>
+        {t(
+          "Save private lists across devices and share a live family checklist. Guest lists stay on this browser.",
+          "अपनी सूचियाँ सहेजें और परिवार से लाइव सूची साझा करें। अतिथि सूचियाँ इसी ब्राउज़र में रहेंगी।",
+        )}
+      </p>
+      {!testing && import.meta.env.VITE_GOOGLE === "enabled" && (
         <button
           type="button"
           className="secondary wide"
+          disabled={busy}
           onClick={() =>
-            login(() => signInWithPopup(auth, new GoogleAuthProvider()))
+            run(() => signInWithPopup(auth, new GoogleAuthProvider()))
           }
         >
-          Google
+          {t("Continue with Google", "Google से जारी रखें")}
         </button>
       )}
-      {err && <p>{err}</p>}
+      <label>
+        Email
+        <input required type="email" name="email" autoComplete="email" />
+      </label>
+      <label>
+        {t("Password", "पासवर्ड")}
+        <input
+          required
+          type="password"
+          minLength={signup ? 8 : 1}
+          autoComplete={signup ? "new-password" : "current-password"}
+          name="password"
+          placeholder={
+            signup ? t("At least 8 characters", "कम से कम 8 अक्षर") : ""
+          }
+        />
+      </label>
+      <button disabled={busy} className="primary wide">
+        {signup ? t("Create account", "खाता बनाएँ") : t("Sign in", "साइन इन")}
+      </button>
+      <div className="line">
+        <button
+          type="button"
+          disabled={busy}
+          className="link"
+          onClick={() => {
+            mode(!signup);
+            note("");
+          }}
+        >
+          {signup
+            ? t("Existing account", "पहले से खाता है")
+            : t("New account", "नया खाता")}
+        </button>
+        {!signup && (
+          <button
+            type="button"
+            className="link"
+            disabled={busy}
+            onClick={(e) => {
+              const input = e.currentTarget.form.elements.email;
+              if (!input.reportValidity()) return;
+              run(async () => {
+                try {
+                  await sendPasswordResetEmail(auth, input.value.trim());
+                } catch (e) {
+                  if (e.code !== "auth/user-not-found") throw e;
+                }
+                note(
+                  t(
+                    "If this email has an account, check your inbox for a reset link.",
+                    "यदि खाता है, तो रीसेट लिंक के लिए ईमेल देखें।",
+                  ),
+                );
+              });
+            }}
+          >
+            {t("Forgot password?", "पासवर्ड भूल गए?")}
+          </button>
+        )}
+      </div>
+      {alert}
     </form>
   );
 }

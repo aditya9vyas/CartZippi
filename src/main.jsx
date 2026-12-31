@@ -142,6 +142,8 @@ function Sheet({ title, close, children }) {
 function App() {
   const [d, set] = state(() => migrate(local())),
     [user, auth] = state(null),
+    [saving, setSaving] = state(false),
+    [syncError, failSync] = state(""),
     [idx, setIdx] = state(
       () => Number(sessionStorage.getItem("cz-selected")) || 0,
     ),
@@ -156,7 +158,8 @@ function App() {
     [filter, find] = state(""),
     [productName, showProduct] = state(""),
     [report, review] = state(null);
-  const toastTimer = useRef(),
+  const sequence = useRef(0),
+    toastTimer = useRef(),
     current = useRef(null);
   function index(n) {
     sessionStorage.setItem("cz-selected", n);
@@ -183,6 +186,10 @@ function App() {
       connect((u, data) => {
         if (!u && !current.current) return;
         current.current = u;
+        sequence.current++;
+        setSaving(false);
+        failSync("");
+        notify("");
         auth(u);
         set(migrate(u ? data || initial() : local()));
         query("");
@@ -199,13 +206,44 @@ function App() {
     document.documentElement.lang = d.hi ? "hi" : "en";
     document.body.classList.toggle("large", d.large);
   }, [d.hi, d.large]);
+  function sync(next) {
+    const seq = ++sequence.current;
+    setSaving(true);
+    save(user, next)
+      .then(() => {
+        if (sequence.current === seq) failSync("");
+      })
+      .catch((err) => {
+        if (sequence.current !== seq) return;
+        failSync(
+          err.message === "conflict"
+            ? t(
+                "Another device saved a newer version. Export your changes before reloading.",
+                "दूसरे डिवाइस से बदलाव हुए। रीफ़्रेश करने से पहले डेटा डाउनलोड करें।",
+              )
+            : t(
+                "Changes not saved. Stay on this page and retry when online.",
+                "बदलाव नहीं सहेजे। ऑनलाइन होकर फिर प्रयास करें।",
+              ),
+        );
+      })
+      .finally(() => {
+        if (sequence.current === seq) setSaving(false);
+      });
+  }
+  effect(() => {
+    if (!saving && !syncError) return;
+    const warn = (e) => {
+      e.preventDefault();
+      e.returnValue = true;
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [saving, syncError]);
   function patch(fields) {
     const next = { ...d, ...fields };
     set(next);
-    if (user)
-      save(user, next).catch(() =>
-        toast("Sync failed. Keep this tab open and retry."),
-      );
+    if (user) sync(next);
     else
       try {
         localStorage.setItem("cz-guest", JSON.stringify(next));
@@ -542,6 +580,11 @@ function App() {
         </div>
       </header>
       <main className="wrap">
+        {syncError && (
+          <button className="danger wide" onClick={() => open("account")}>
+            {syncError}
+          </button>
+        )}
         {page === "home" && (
           <>
             <section className="hero">
@@ -1022,7 +1065,46 @@ function App() {
       )}
       {modal === "account" && (
         <Sheet title={t("Account & privacy", "खाता और गोपनीयता")} close={close}>
-          <Account {...{ user, t, toast }} />
+          <Account {...{ user, t, saving, syncError }} retry={() => sync(d)} />
+          {user && saving && <p role="status">{t("Saving…", "सहेज रहे हैं…")}</p>}
+          {user && (
+            <details>
+              <summary>{t("Copy a guest list", "अतिथि सूची कॉपी करें")}</summary>
+              <p>
+                {t(
+                  "Only names and quantities are copied. The guest original stays in this browser.",
+                  "केवल नाम और मात्रा कॉपी होंगी। मूल सूची इसी ब्राउज़र में रहेगी।",
+                )}
+              </p>
+              {local().lists.some((v) => v.items.length) ? (
+                local()
+                  .lists.filter((v) => v.items.length)
+                  .map((v) => (
+                    <button
+                      key={v.id}
+                      className="secondary wide"
+                      onClick={() => {
+                        const copy = {
+                          ...blank(v.name),
+                          items: v.items.map((x) => ({
+                            ...item(x.name),
+                            qty: x.qty,
+                          })),
+                        };
+                        patch({ lists: [...d.lists, copy] });
+                        index(d.lists.length);
+                        go("lists");
+                      }}
+                    >
+                      <Copy />
+                      {v.name} ({v.items.length})
+                    </button>
+                  ))
+              ) : (
+                <small>{t("No guest items", "कोई सामान नहीं")}</small>
+              )}
+            </details>
+          )}
           <button
             className="line wide"
             onClick={() => patch({ large: !d.large })}

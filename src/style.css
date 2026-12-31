@@ -1018,3 +1018,12 @@ body:has(dialog[open]) {
 .receipt .line input {
   padding: 10px 6px;
 }
+.identity {
+  overflow-wrap: anywhere;
+}
+.sheet details summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--v);
+  padding: 10px 0;
+}
