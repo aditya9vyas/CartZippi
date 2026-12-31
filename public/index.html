@@ -1,0 +1,13 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Price comparison</title><link rel="stylesheet" href="style.css"><link rel="icon" href="icon.svg">
+<header><nav><b><img src="icon.svg" width="38" alt="">Price<span> comparison</span></b><button id="reset">New search</button><button id="privacy">Privacy</button></nav></header>
+<main><section><small>● &nbsp; PRICE COMPARISON &nbsp; / &nbsp; INDIA</small><h1>Buy here or <em>online?</em></h1>
+<p>Compare the shelf price with online offers, including delivery.</p>
+<form id="lookup"><input required maxlength="1600" type="search" aria-label="Product name or link" placeholder="Product name or shopping link" id="query"><button>Compare →</button></form>
+<div id="ideas">Try <button>Amul Ghee 1 L</button><button>AirPods 4</button><button>Surf Excel 1 kg</button></div>
+<img class="art" src="bag.svg" alt=""></section>
+<div id="results" hidden><h2 id="product"></h2><p id="status" role="status"></p><div id="links"></div><div id="offers"></div></div>
+<article><h2>Compare prices</h2><p>Enter the same variant at each store. Use one unit throughout.</p>
+<form id="add"><label>Store<input id="shop" required maxlength="55" value="DMart"></label><label>Price (₹)<input id="price" type="number" min=".01" step=".01" required placeholder="0.00"></label><label>Delivery (₹)<input id="fee" type="number" min="0" step=".01" required value="0"></label><label>Quantity<input id="qty" type="number" min=".001" step=".001" required value="1"></label><label>Unit<select id="unit"><option>item</option><option>kg</option><option>g</option><option>L</option><option>ml</option></select></label><button>Add price +</button></form>
+<div id="rows" aria-live="polite"></div></article>
+<footer>Prices stay in this tab. Refresh to clear them. &nbsp; · &nbsp; <button id="demo">Try a sample comparison →</button></footer>
+</main><dialog><h2>Your privacy</h2><p>No accounts, tracking scripts or saved shopping history. Anyone with access to this open tab can see your comparison.</p><p>Compare sends the product name to this site's server and, when enabled, SerpApi. Store links share the search term with that store when opened. Hosting providers may log requests. Prices you type stay in memory.</p><form method="dialog"><button>Close</button></form></dialog><script src="app.js"></script></html>

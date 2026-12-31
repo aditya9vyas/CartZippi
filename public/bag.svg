@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 300">
+<g fill="none" stroke="#a3ddbf"><circle cx="163" cy="148" r="141"/><circle cx="163" cy="148" r="112"/><circle cx="163" cy="148" r="84"/></g>
+<ellipse cx="158" cy="257" rx="109" ry="12" fill="#b5e7ce"/>
+<g transform="rotate(-9 150 160)"><path fill="#063d36" d="M79 89H242L259 249H58Z"/><path fill="#0b976a" d="M79 89H209L218 249H58Z"/><path d="M108 112V76a36 36 0 0 1 72 0V112" stroke="#073c35" stroke-width="11" fill="none" stroke-linecap="round"/><text x="106" y="214" font-family="Arial" font-weight="bold" font-size="102" fill="#d9ffea">₹</text></g>
+<g transform="translate(219 101) rotate(17)"><path fill="#ffb752" d="M0 26L32 0L65 26V108H0Z"/><circle cx="32" cy="21" r="6" fill="#143832"/><text x="10" y="85" font-size="50" font-family="Arial" font-weight="bold" fill="#143832">%</text></g><path fill="#0b976a" d="M44 38l5 16 16 5-16 5-5 16-5-16-16-5 16-5zM268 36l4 12 12 4-12 4-4 12-4-12-12-4 12-4z"/></svg>
