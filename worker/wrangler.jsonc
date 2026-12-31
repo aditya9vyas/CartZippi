@@ -1,0 +1,16 @@
+{
+  "name": "cartzippi-prices",
+  "main": "entry.js",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "keep_vars": true,
+  "observability": { "enabled": false },
+  "d1_databases": [
+    {
+      "binding": "QUOTA",
+      "database_name": "cartzippi-quota",
+      "database_id": "8b0ba9fd-f647-4b5b-9b07-c9ea1c44e7ad"
+    }
+  ]
+}
