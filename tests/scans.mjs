@@ -1,11 +1,17 @@
 import { chromium } from "@playwright/test";
 import assert from "node:assert/strict";
+import { preview } from "vite";
+const server = process.env.SITE
+  ? null
+  : await preview({
+      preview: { host: "127.0.0.1", port: 4173, strictPort: true },
+    });
 const browser = await chromium.launch({ channel: "chrome" });
 try {
   const p = await browser.newPage();
   p.setDefaultTimeout(30000);
   p.on("pageerror", (e) => console.log(e.message));
-  await p.goto(process.env.SITE || "https://cartzippi-aditya9vyas.web.app/");
+  await p.goto(process.env.SITE || "http://127.0.0.1:4173/");
   for (const type of ["barcode", "receipt"]) {
     const png = await p.evaluate((type) => {
       const canvas = document.createElement("canvas");
@@ -78,9 +84,17 @@ try {
         Number(await p.getByLabel("Amount actually paid").inputValue()),
         100,
       );
+    if (type === "receipt") {
+      await p.getByText("Review detected products (2)").click();
+      await p.getByLabel("Line 1", { exact: true }).fill("Milk 1L");
+      await p.getByText("Use reviewed products in a new trip").click();
+      await p.getByText("Confirm purchase").click();
+      await p.getByText(/Milk 1L × 1/).waitFor();
+    }
     console.log("Passed " + type);
     await p.getByRole("button", { name: "Close" }).click();
   }
 } finally {
   await browser.close();
+  if (server) server.httpServer.close();
 }

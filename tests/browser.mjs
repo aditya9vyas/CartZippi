@@ -46,11 +46,26 @@ try {
       .first()
       .waitFor();
     await fits();
+    await p
+      .getByRole("button", { name: /Amul Ghee 1L/ })
+      .first()
+      .click();
+    await p.getByText(/Lowest recorded shelf price/).waitFor();
+    await btn("Close").click();
+    await btn("History").click();
+    await p.getByText("Net savings in store").waitFor();
+    await p.locator(".stats").getByText("₹40", { exact: true }).waitFor();
+    await btn("Pantry").click();
     await btn("Add").click();
     await btn("Family").click();
     await p.locator("[name=copy]").fill("Home\n☐ Tea × 3");
     await btn("Import as new list").click();
     await btn("Collect Tea").waitFor();
+    await btn("Family").click();
+    await p.locator("[name=copy]").fill("Updated\n☐ Tea × 4\n☐ Rice × 2");
+    await btn("Merge into Home").click();
+    await btn("Collect Rice").waitFor();
+    assert.equal(await btn("Collect Tea").count(), 1);
     await btn("Language").click();
     await fits();
     await p.evaluate(() => navigator.serviceWorker.ready);

@@ -1,3 +1,6 @@
+import { ReviewReceipt } from "./receipt";
+import { Spending, ProductHistory } from "./insights";
+import { mergeChecklist } from "./core";
 import { createPortal } from "react-dom";
 import React, { useState as state, useEffect as effect, useRef } from "react";
 import { createRoot } from "react-dom/client";
@@ -49,6 +52,9 @@ import {
   normalized,
   estimate,
   baskets,
+  migrate,
+  delivery,
+  eligibleOffers,
   receipt,
 } from "./core";
 import "./style.css";
@@ -134,7 +140,7 @@ function Sheet({ title, close, children }) {
   );
 }
 function App() {
-  const [d, set] = state(local),
+  const [d, set] = state(() => migrate(local())),
     [user, auth] = state(null),
     [idx, setIdx] = state(
       () => Number(sessionStorage.getItem("cz-selected")) || 0,
@@ -148,6 +154,7 @@ function App() {
     [bill, setBill] = state(""),
     [ocr, scanText] = state(""),
     [filter, find] = state(""),
+    [productName, showProduct] = state(""),
     [report, review] = state(null);
   const toastTimer = useRef(),
     current = useRef(null);
@@ -162,6 +169,7 @@ function App() {
   }
   const l = d.lists[idx] || d.lists[0],
     pin = d.pin,
+    activeShops = delivery(l, pin),
     t = (a, b) => (d.hi ? b : a),
     close = () => open("");
   function go(p) {
@@ -176,7 +184,12 @@ function App() {
         if (!u && !current.current) return;
         current.current = u;
         auth(u);
-        set(u ? data || initial() : local());
+        set(migrate(u ? data || initial() : local()));
+        query("");
+        edit(null);
+        review(null);
+        scanText("");
+        setBill("");
         index(0);
         go("home");
       }, toast),
@@ -201,6 +214,13 @@ function App() {
       }
   }
   function list(fields, extra = {}) {
+    if (fields.shops) {
+      fields = {
+        ...fields,
+        byPin: { ...l.byPin, [pin || "none"]: fields.shops },
+        shops: [],
+      };
+    }
     patch({
       lists: d.lists.map((x) => (x.id === l.id ? { ...l, ...fields } : x)),
       ...extra,
@@ -366,7 +386,7 @@ function App() {
   const done = l.items.filter((i) => i.done),
     total = estimate(l.items),
     cost = estimate(done),
-    comparison = baskets(l.items, l.shops, pin);
+    comparison = baskets(l.items, activeShops, pin);
   function searchBox() {
     return (
       <form
@@ -747,6 +767,14 @@ function App() {
                     </small>
                   </div>
                 ))}
+                {comparison.limited && (
+                  <p>
+                    {t(
+                      "Large basket. These suggestions may miss a lower total.",
+                      "बड़ा कार्ट। इससे कम कुल भी संभव है।",
+                    )}
+                  </p>
+                )}
                 {comparison.best && (
                   <p>
                     {t("Suggested split", "सुझाव")}{" "}
@@ -759,6 +787,19 @@ function App() {
                       )
                       .join(", ")}
                   </p>
+                )}
+                {total != null && comparison.best && (
+                  <div className="summary">
+                    {total === comparison.best.total
+                      ? t("Same total", "समान कुल")
+                      : total < comparison.best.total
+                        ? t("Save in store", "दुकान में बचत")
+                        : t("Save online", "ऑनलाइन बचत")}{" "}
+                    ·{" "}
+                    <strong>
+                      {money(Math.abs(total - comparison.best.total))}
+                    </strong>
+                  </div>
                 )}
                 <p>
                   {t(
@@ -816,7 +857,14 @@ function App() {
                   last = past[0];
                 return (
                   <div className="line row" key={n}>
-                    <button className="grow start" onClick={() => lookup(n)}>
+                    <button
+                      className="grow start"
+                      onClick={() => {
+                        if (!last) return lookup(n);
+                        showProduct(n);
+                        open("purchases");
+                      }}
+                    >
                       {n}
                       <small>
                         {last
@@ -851,7 +899,13 @@ function App() {
         {page === "family" && (
           <Family
             {...{ user, l, t, toast, go, open }}
-            importList={(v) => {
+            importList={(v, merge = false) => {
+              if (merge) {
+                list({ items: mergeChecklist(l.items, v.items, item) });
+                go("lists");
+                toast(t("Merged into ", "सूची में जोड़ा — ") + l.name);
+                return;
+              }
               patch({
                 lists: [
                   ...d.lists,
@@ -873,10 +927,7 @@ function App() {
         {page === "history" && (
           <article>
             <h1>{labels.history}</h1>
-            <p>
-              {t("Recorded spending", "कुल खर्च")} ·{" "}
-              {money(trips.reduce((s, r) => s + r.paid, 0))}
-            </p>
+            {!!trips.length && <Spending trips={trips} t={t} />}
             {!trips.length &&
               empty(
                 ReceiptText,
@@ -912,6 +963,20 @@ function App() {
         </footer>
       </main>
       <nav className="mobile">{nav}</nav>
+      {modal === "purchases" && (
+        <Sheet title={t("Purchase history", "खरीद इतिहास")} close={close}>
+          <ProductHistory
+            t={t}
+            trips={trips}
+            name={productName}
+            compare={() => lookup(productName)}
+            add={() => {
+              add(productName);
+              close();
+            }}
+          />
+        </Sheet>
+      )}
       {modal === "compare" && (
         <Compare
           key={draft.id}
@@ -926,9 +991,11 @@ function App() {
               { ...i, at: stamp() },
               ...d.recent.filter((r) => r.name !== i.name),
             ].slice(0, 20);
-            const prices = i.offers
-              .filter((o) => o.pin === pin)
-              .map((o) => o.price);
+            const prices = eligibleOffers(
+              i.offers.filter((o) => o.pin === pin),
+              shops,
+              i.qty,
+            ).map((o) => o.total / i.qty);
             if (i.price != null) prices.push(i.price);
             const hit = alerts.some(
               (a) => a.name === i.name && Math.min(...prices) <= a.target,
@@ -1144,7 +1211,7 @@ function App() {
               e.preventDefault();
               const f = new FormData(e.target);
               list({
-                shops: l.shops.map((s, k) => ({
+                shops: activeShops.map((s, k) => ({
                   ...s,
                   fee: paise(f.get("f" + k)),
                   min: paise(f.get("m" + k)),
@@ -1155,12 +1222,12 @@ function App() {
           >
             <p>
               {t(
-                "Check each fee and minimum again when changing PIN.",
-                "पिन बदलने पर शुल्क दोबारा जाँचें।",
+                "Fees and minimums are saved separately for each delivery PIN.",
+                "हर पिन के लिए शुल्क और न्यूनतम राशि अलग सहेजी जाती है।",
               )}
             </p>
-            {l.shops.length ? (
-              l.shops.map((s, k) => (
+            {activeShops.length ? (
+              activeShops.map((s, k) => (
                 <div key={s.name}>
                   <b>{s.name}</b>
                   <div className="line">
@@ -1260,11 +1327,40 @@ function App() {
               <textarea readOnly value={ocr} />
             </label>
           )}
+          {ocr && (
+            <ReviewReceipt
+              ocr={ocr}
+              t={t}
+              store={l.store}
+              total={bill}
+              save={(store, rows) => {
+                const trip = {
+                  ...blank(store + " · " + date(stamp())),
+                  store,
+                  items: rows.map((r) => ({
+                    ...item(r.name),
+                    price: r.price,
+                    done: true,
+                  })),
+                };
+                patch({ lists: [...d.lists, trip] });
+                index(d.lists.length);
+                scanText("");
+                toast(
+                  t(
+                    "New trip created. Verify the bill or close to compare prices.",
+                    "नई सूची बनी। बिल जाँचें या तुलना के लिए बंद करें।",
+                  ),
+                );
+                change("lists");
+              }}
+            />
+          )}
           <form
             onSubmit={(e) => {
               e.preventDefault();
               const selected = done.length ? done : l.items;
-              const online = baskets(selected, l.shops, pin)
+              const online = baskets(selected, activeShops, pin)
                 .rows.filter((s) => s.total != null)
                 .sort((a, b) => a.total - b.total)[0];
               const r = {
@@ -1345,6 +1441,15 @@ function App() {
           {report.shelf != null && (
             <p>
               {t("Shelf total", "दुकान का कुल")} {money(report.shelf)}
+              {report.shelf !== report.paid && (
+                <>
+                  <br />
+                  {report.shelf > report.paid
+                    ? t("Bill discount", "बिल पर छूट")
+                    : t("Extra paid", "अतिरिक्त भुगतान")}{" "}
+                  · {money(Math.abs(report.shelf - report.paid))}
+                </>
+              )}
             </p>
           )}
           {report.online != null ? (
@@ -1354,7 +1459,15 @@ function App() {
               {report.online >= report.paid
                 ? t("Saved offline", "दुकान पर बचत")
                 : t("Online was cheaper by", "ऑनलाइन सस्ता")}{" "}
-              {money(Math.abs(report.online - report.paid))}
+              {money(Math.abs(report.online - report.paid))}{" "}
+              {Math.max(report.online, report.paid) > 0 &&
+                "(" +
+                  Math.round(
+                    (Math.abs(report.online - report.paid) /
+                      Math.max(report.online, report.paid)) *
+                      100,
+                  ) +
+                  "%)"}
             </p>
           ) : (
             <p>
@@ -1483,6 +1596,7 @@ function App() {
   }
 }
 function Compare({ draft, t, l, close, toast, watch, pin, d, commit }) {
+  const activeShops = delivery(l, pin);
   const [name, setName] = state(draft.name),
     [shelf, price] = state(draft.price == null ? "" : draft.price / 100),
     [size, amount] = state(draft.amount),
@@ -1496,14 +1610,20 @@ function Compare({ draft, t, l, close, toast, watch, pin, d, commit }) {
     ),
   );
   const [fees, setFees] = state(
-    Object.fromEntries(l.shops.map((s) => [s.name, s.fee / 100])),
+    Object.fromEntries(activeShops.map((s) => [s.name, s.fee / 100])),
   );
   const offers = stores
     .filter(([shop]) => values[shop] != null && values[shop] !== "")
     .map(([shop]) => ({ shop, pin, price: paise(values[shop]), at: stamp() }));
-  const entries = offers
-    .map((o) => ({ ...o, total: o.price * qty + paise(fees[o.shop] || 0) }))
-    .sort((a, b) => a.total - b.total);
+  const entries = eligibleOffers(
+    offers,
+    offers.map((o) => ({
+      name: o.shop,
+      fee: paise(fees[o.shop] || 0),
+      min: activeShops.find((s) => s.name === o.shop)?.min || 0,
+    })),
+    qty,
+  );
   const offline = shelf !== "" ? paise(shelf) * qty : null,
     best = entries[0],
     diff = best && offline != null ? offline - best.total : 0;
@@ -1514,7 +1634,7 @@ function Compare({ draft, t, l, close, toast, watch, pin, d, commit }) {
         onSubmit={(e) => {
           e.preventDefault();
           if (!clean(name)) return;
-          const shops = l.shops.map((s) => ({
+          const shops = activeShops.map((s) => ({
             ...s,
             fee: paise(fees[s.name] || 0),
           }));
@@ -1646,6 +1766,14 @@ function Compare({ draft, t, l, close, toast, watch, pin, d, commit }) {
             />
           </div>
         ))}
+        {offers.length > entries.length && (
+          <p>
+            {t(
+              "Offers below a store minimum are excluded from this single-product comparison.",
+              "न्यूनतम ऑर्डर से कम ऑफ़र इस तुलना में शामिल नहीं हैं।",
+            )}
+          </p>
+        )}
         {best && (
           <section className="summary">
             {best.shop} · {money(best.total)}{" "}

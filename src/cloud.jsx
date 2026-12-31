@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { initializeApp } from "firebase/app";
 import {
   getAuth,
+  connectAuthEmulator,
   onAuthStateChanged,
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
@@ -13,6 +14,9 @@ import {
 } from "firebase/auth";
 import {
   getFirestore,
+  connectFirestoreEmulator,
+  arrayUnion,
+  writeBatch,
   doc,
   getDoc,
   onSnapshot,
@@ -24,15 +28,26 @@ import {
   Timestamp,
 } from "firebase/firestore";
 import { Share2, Copy, Plus } from "lucide-react";
-const cfg = import.meta.env.VITE_FIREBASE;
+const testing = import.meta.env.DEV && import.meta.env.MODE === "emulator";
+const cfg = testing
+  ? JSON.stringify({
+      projectId: "demo-cartzippi",
+      apiKey: "demo-cartzippi",
+      authDomain: "localhost",
+    })
+  : import.meta.env.VITE_FIREBASE;
 const app = cfg && initializeApp(JSON.parse(cfg)),
   db = app && getFirestore(app),
   auth = app && getAuth(app);
+if (testing) {
+  connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
+  connectFirestoreEmulator(db, "127.0.0.1", 8080);
+}
 const ready = auth && setPersistence(auth, browserSessionPersistence);
 const profile = (u) => doc(db, "private", u.uid);
 export const save = (u, data) => setDoc(profile(u), { data });
 export function connect(load, toast) {
-  if (!auth) return;
+  if (!auth || (!testing && import.meta.env.VITE_AUTH !== "enabled")) return;
   return onAuthStateChanged(auth, async (u) => {
     if (!u) {
       load(null);
@@ -75,7 +90,7 @@ export function Account({ user, t }) {
         </button>
       </>
     );
-  if (!app || import.meta.env.VITE_AUTH !== "enabled")
+  if (!app || (!testing && import.meta.env.VITE_AUTH !== "enabled"))
     return (
       <p>
         {t(
@@ -143,18 +158,41 @@ export function Family({ user, l, t, toast, open, importList }) {
     if (!user) return;
     return onSnapshot(
       doc(db, "links", user.uid),
+      { includeMetadataChanges: true },
       (s) => {
+        if (s.metadata.hasPendingWrites || s.metadata.fromCache) return;
         select(s.data()?.room || "");
-        view(null);
       },
       issue,
     );
   }, [user]);
   useEffect(() => {
+    setCode("");
+    view(null);
+    setNotice("");
     if (!room || !user) return;
     return onSnapshot(
       group(room),
-      (s) => view(s.data()),
+      (s) => {
+        const roomData = s.data();
+        if (!roomData) return view(null);
+        const items = roomData.items
+          .filter(
+            (i) =>
+              i &&
+              typeof i.name === "string" &&
+              typeof i.id === "string" &&
+              Number.isInteger(i.qty) &&
+              i.qty > 0 &&
+              i.qty < 1000,
+          )
+          .map((i) => ({
+            ...i,
+            note: typeof i.note === "string" ? i.note : "",
+            done: !!i.done,
+          }));
+        view({ ...roomData, items });
+      },
       () => {
         view(null);
         setNotice("This shared list is no longer available.");
@@ -185,13 +223,15 @@ export function Family({ user, l, t, toast, open, importList }) {
   }
   async function create() {
     const k = uuid();
-    await setDoc(group(k), {
+    const batch = writeBatch(db);
+    batch.set(group(k), {
       owner: user.uid,
       members: [user.uid],
       name: l.name,
       items: payload,
     });
-    await setDoc(doc(db, "links", user.uid), { room: k });
+    batch.set(doc(db, "links", user.uid), { room: k });
+    await batch.commit();
   }
   async function invite() {
     const key = uuid();
@@ -207,7 +247,7 @@ export function Family({ user, l, t, toast, open, importList }) {
     await runTransaction(db, async (tx) => {
       const r = (await tx.get(inv)).data();
       if (!r) throw Error("Invalid invite");
-      const { arrayUnion } = await import("firebase/firestore");
+
       tx.update(group(r.room), {
         members: arrayUnion(user.uid),
         invite: token.trim(),
@@ -270,7 +310,10 @@ export function Family({ user, l, t, toast, open, importList }) {
                   "शीर्षक सहित पूरी सूची डालें।",
                 ),
               );
-            importList({ name: name.slice(0, 60), items });
+            importList(
+              { name: name.slice(0, 60), items },
+              e.nativeEvent.submitter?.value === "merge",
+            );
           }}
         >
           <textarea
@@ -285,6 +328,16 @@ export function Family({ user, l, t, toast, open, importList }) {
           <button className="secondary wide">
             {t("Import as new list", "नई सूची बनाएँ")}
           </button>
+          <button className="primary wide" value="merge">
+            {t("Merge into ", "इसमें जोड़ें — ")}
+            {l.name}
+          </button>
+          <small>
+            {t(
+              "For matching items we keep the higher quantity and your prices.",
+              "समान सामान में ज़्यादा मात्रा और आपके दाम रखे जाते हैं।",
+            )}
+          </small>
         </form>
       </article>
       <article>
@@ -319,7 +372,7 @@ export function Family({ user, l, t, toast, open, importList }) {
               <input
                 name="token"
                 required
-                pattern="[a-f0-9\\-]{36}"
+                pattern={"[a-f0-9\\-]{36}"}
                 placeholder="Invitation code"
               />
               <button className="secondary wide">{t("Join", "जुड़ें")}</button>
@@ -328,6 +381,33 @@ export function Family({ user, l, t, toast, open, importList }) {
         ) : (
           <>
             <h3>{data.name}</h3>
+            <p>
+              {data.items.filter((i) => i.done).length} / {data.items.length}{" "}
+              {t("collected", "लिए गए")} · {data.members.length}{" "}
+              {t("members", "सदस्य")}
+            </p>
+            <progress
+              max={data.items.length || 1}
+              value={data.items.filter((i) => i.done).length}
+            />
+            <button
+              className="secondary wide"
+              disabled={!payload.length}
+              onClick={() =>
+                modify((items) => {
+                  const fresh = payload.filter(
+                    (n) =>
+                      !items.some(
+                        (x) => x.name.toLowerCase() === n.name.toLowerCase(),
+                      ),
+                  );
+                  return [...items, ...fresh];
+                }).catch(issue)
+              }
+            >
+              {t("Add new items from ", "नया सामान जोड़ें — ")}
+              {l.name}
+            </button>
             {data.items.map((i) => (
               <div key={i.id}>
                 <div className="line">
@@ -391,6 +471,13 @@ export function Family({ user, l, t, toast, open, importList }) {
             <button className="secondary wide" onClick={() => importList(data)}>
               {t("Copy to personal lists", "निजी कॉपी बनाएँ")}
             </button>
+            <button
+              className="secondary wide"
+              onClick={() => importList(data, true)}
+            >
+              {t("Merge into ", "इसमें जोड़ें — ")}
+              {l.name}
+            </button>
             {user.uid === data.owner ? (
               <>
                 <button
@@ -399,7 +486,64 @@ export function Family({ user, l, t, toast, open, importList }) {
                 >
                   {t("Invite member", "सदस्य आमंत्रित करें")}
                 </button>
-                {code && <p>One use · 24h · {code}</p>}
+                {code && (
+                  <div className="summary">
+                    <small>
+                      {t(
+                        "Single use · Expires in 24 hours",
+                        "एक बार · 24 घंटे में समाप्त",
+                      )}
+                    </small>
+                    <code>{code}</code>
+                    <button
+                      className="link wide"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(code);
+                          toast(t("Copied", "कॉपी हुआ"));
+                        } catch {
+                          issue(Error("Select and copy the invitation code"));
+                        }
+                      }}
+                    >
+                      <Copy />
+                      {t("Copy invitation", "निमंत्रण कॉपी करें")}
+                    </button>
+                    <button
+                      className="link wide"
+                      onClick={async () => {
+                        try {
+                          await deleteDoc(doc(db, "invites", code));
+                          setCode("");
+                        } catch {
+                          issue(Error("Code unavailable or already used"));
+                        }
+                      }}
+                    >
+                      {t("Revoke invitation", "निमंत्रण रद्द करें")}
+                    </button>
+                  </div>
+                )}
+                <button
+                  className="danger wide"
+                  onClick={async () => {
+                    if (
+                      !confirm(
+                        t(
+                          "End sharing and remove this live list for everyone?",
+                          "सभी के लिए लाइव सूची हटाएँ?",
+                        ),
+                      )
+                    )
+                      return;
+                    const batch = writeBatch(db);
+                    batch.delete(group(room));
+                    batch.delete(doc(db, "links", user.uid));
+                    await batch.commit().catch(issue);
+                  }}
+                >
+                  {t("End sharing", "साझा करना बंद करें")}
+                </button>
                 {data.members
                   .filter((m) => m !== user.uid)
                   .map((m) => (
