@@ -81,6 +81,29 @@ try {
   await a.getByLabel("Choose list").selectOption({ index: 1 });
   await a.getByText("Shared tea", { exact: true }).waitFor();
   console.log("Private restore and guest isolation passed");
+  if (!live) {
+    const stale = await page();
+    await login(stale, accounts[0].credentials);
+    await click(a, "Home");
+    await a.getByLabel("Add item", { exact: true }).fill("New revision");
+    await click(a, "Add");
+    await click(a, "Account");
+    await a.getByRole("button", { name: "Sign out" }).isEnabled();
+    await a.waitForFunction(
+      () =>
+        !Array.from(document.querySelectorAll("button")).some(
+          (b) => b.textContent === "Sign out" && b.disabled,
+        ),
+    );
+    await click(a, "Close");
+    await stale.getByLabel("Add item", { exact: true }).fill("Older version");
+    await click(stale, "Add");
+    await stale.getByText(/Another device saved/).waitFor();
+    await stale.close();
+    await click(a, "My lists");
+    await a.getByRole("button", { name: "Remove", exact: true }).last().click();
+    console.log("Stale edit blocked");
+  }
   const b = await create();
   assert.equal(await b.getByText("Shared tea").count(), 0);
   await click(a, "Family");
