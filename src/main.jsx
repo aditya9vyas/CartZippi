@@ -1,3 +1,4 @@
+import { Shopping } from "./shopping";
 import { identify, prices, resolveCode } from "./catalog";
 import snapshot from "./prices.json";
 import { ReviewReceipt } from "./receipt";
@@ -1003,6 +1004,7 @@ function App({ user, data }) {
       {modal === "compare" && (
         <Compare
           key={draft.id}
+          user={user}
           {...{ draft, t, l, close, toast, watch, pin, d }}
           commit={(i, shops) => {
             const items = l.items.filter((x) => x.id !== i.id);
@@ -1665,7 +1667,7 @@ function App({ user, data }) {
     );
   }
 }
-function Compare({ draft, t, l, close, toast, watch, pin, d, commit }) {
+function Compare({ user, draft, t, l, close, toast, watch, pin, d, commit }) {
   const activeShops = delivery(l, pin);
   const [name, setName] = state(draft.name),
     [shelf, price] = state(draft.price == null ? "" : draft.price / 100),
@@ -1860,6 +1862,13 @@ function Compare({ draft, t, l, close, toast, watch, pin, d, commit }) {
             {unitName}
           </p>
         )}
+        {name === draft.name || name === source?.title ? (
+          <Shopping
+            user={user}
+            t={t}
+            query={/^\d{8,14}$/.test(name) && status !== "missing" ? "" : name}
+          />
+        ) : null}
         {prices(name, "item", 1).length > 0 && (
           <>
             <h3>
@@ -1930,7 +1939,7 @@ function Compare({ draft, t, l, close, toast, watch, pin, d, commit }) {
         {!matches.length && (
           <p>
             {t(
-              "No automatic prices for this pack yet.",
+              "No verified basket prices for this pack yet.",
               "इस पैक की कीमतें अभी उपलब्ध नहीं हैं।",
             )}
           </p>

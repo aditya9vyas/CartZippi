@@ -13,6 +13,24 @@ try {
     const errors = [];
     p.on("pageerror", (e) => errors.push(String(e)));
     p.setDefaultTimeout(6000);
+    const pilot =
+      process.env.VITE_SHOPPING_ENDPOINT === "https://test.invalid/prices";
+    if (pilot)
+      await p.route("https://test.invalid/prices", (route) =>
+        route.fulfill({
+          json: {
+            checked: Date.now(),
+            rows: [
+              {
+                title: "Different pack",
+                price: 100,
+                source: "Sample retailer",
+                url: "https://example.com",
+              },
+            ],
+          },
+        }),
+      );
     await p.goto("http://127.0.0.1:4173");
     await p.getByRole("button", { name: "New account" }).click();
     await p.getByLabel("Email").fill(crypto.randomUUID() + "@example.com");
@@ -36,6 +54,7 @@ try {
     await p.getByLabel("Search product").fill("8901765126122");
     await btn("Compare").click();
     await p.getByText("900cart · Blue ↗").waitFor();
+    if (pilot) await p.getByText("Sample retailer · ₹1 ↗").waitFor();
     await p.getByPlaceholder("₹", { exact: true }).fill("12");
     await p.getByText(/Save online ₹2 /).waitFor();
     await btn("Pack of 5").click();
