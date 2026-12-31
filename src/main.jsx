@@ -1,3 +1,5 @@
+import { identify, prices, resolveCode } from "./catalog";
+import snapshot from "./prices.json";
 import { ReviewReceipt } from "./receipt";
 import { Spending, ProductHistory } from "./insights";
 import { mergeChecklist } from "./core";
@@ -250,7 +252,7 @@ function App({ user, data }) {
     });
   }
   function lookup(raw) {
-    const name = product(raw);
+    const name = identify(product(raw));
     if (!name) {
       toast(
         t(
@@ -826,7 +828,7 @@ function App({ user, data }) {
                 )}
                 <p>
                   {t(
-                    "Tap an item to enter prices. Online totals use saved offers and fees for this PIN. Check availability at checkout.",
+                    "Tap an item to compare prices. Online totals use saved offers and fees for this PIN. Check availability at checkout.",
                     "कीमत भरने के लिए सामान चुनें। डिलीवरी जाँचें।",
                   )}
                 </p>
@@ -1337,6 +1339,14 @@ function App({ user, data }) {
               "साफ़ तस्वीर चुनें। तस्वीर इसी डिवाइस पर पढ़ी जाएगी।",
             )}
           </p>
+          {modal === "barcode" && (
+            <p>
+              {t(
+                "For unknown products, only the barcode is sent to Open Products Facts, Open Food Facts and Open Beauty Facts.",
+                "अज्ञात उत्पाद खोजने के लिए सिर्फ बारकोड Open Products Facts, Open Food Facts और Open Beauty Facts को भेजा जाता है।",
+              )}
+            </p>
+          )}
           {busy ? (
             <p>{busy}</p>
           ) : (
@@ -1672,9 +1682,43 @@ function Compare({ draft, t, l, close, toast, watch, pin, d, commit }) {
   const [fees, setFees] = state(
     Object.fromEntries(activeShops.map((s) => [s.name, s.fee / 100])),
   );
-  const offers = stores
+  const [source, setSource] = state(null);
+  const [status, setStatus] = state("");
+  effect(() => {
+    if (!/^(?:\d{8}|\d{12,14})$/.test(draft.name)) return;
+    const ctrl = new AbortController();
+    let active = true;
+    setStatus("loading");
+    const timer = setTimeout(() => ctrl.abort(), 6500);
+    resolveCode(draft.name, ctrl.signal)
+      .then((result) => {
+        if (!active) return;
+        setName((old) => (old === draft.name ? result.title : old));
+        setSource(result);
+        setStatus("");
+      })
+      .catch(() => {
+        if (active) setStatus("missing");
+      });
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [draft.name]);
+  const matches = prices(name, unit, size);
+  const automatic = matches
+    .filter((o, i) => matches.findIndex((x) => x.shop === o.shop) === i)
+    .map(({ shop, price, at }) => ({
+      shop,
+      price,
+      at: new Date(at).toISOString(),
+      pin,
+    }));
+  const manual = stores
     .filter(([shop]) => values[shop] != null && values[shop] !== "")
     .map(([shop]) => ({ shop, pin, price: paise(values[shop]), at: stamp() }));
+  const offers = [...automatic, ...manual];
   const entries = eligibleOffers(
     offers,
     offers.map((o) => ({
@@ -1709,7 +1753,16 @@ function Compare({ draft, t, l, close, toast, watch, pin, d, commit }) {
               amount: +size,
               unit,
               qty: +qty,
-              offers: [...draft.offers.filter((o) => o.pin !== pin), ...offers],
+              offers: [
+                ...draft.offers.filter(
+                  (o) =>
+                    o.pin !== pin &&
+                    draft.name === clean(name) &&
+                    +draft.amount === +size &&
+                    draft.unit === unit,
+                ),
+                ...offers,
+              ],
             },
             shops,
           );
@@ -1737,6 +1790,27 @@ function Compare({ draft, t, l, close, toast, watch, pin, d, commit }) {
             <Heart />
           </button>
         </div>
+        {status === "loading" && name === draft.name && (
+          <p role="status">
+            {t(
+              "Looking up this barcode on Open Facts…",
+              "Open Facts पर बारकोड खोज रहे हैं…",
+            )}
+          </p>
+        )}
+        {status === "missing" && name === draft.name && (
+          <p>
+            {t(
+              "No match found. Enter the product name above.",
+              "उत्पाद नहीं मिला। ऊपर नाम लिखें।",
+            )}
+          </p>
+        )}
+        {source && source.title === name && (
+          <a href={source.url} target="_blank" rel="noreferrer">
+            {source.site}.org · ODbL ↗
+          </a>
+        )}
         <div className="line">
           <label>
             {t("Quantity", "संख्या")}
@@ -1786,46 +1860,159 @@ function Compare({ draft, t, l, close, toast, watch, pin, d, commit }) {
             {unitName}
           </p>
         )}
+        {prices(name, "item", 1).length > 0 && (
+          <>
+            <h3>
+              {t("Online listings", "ऑनलाइन कीमतें")} ·{" "}
+              {new Date(snapshot.at).toLocaleDateString("en-IN")}
+            </h3>
+            <div className="cz-links">
+              {[1, 5].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  aria-pressed={unit === "item" && +size === n}
+                  onClick={() => {
+                    if (unit !== "item" || +size !== n) {
+                      price("");
+                      setValues({});
+                    }
+                    setUnit("item");
+                    amount(n);
+                  }}
+                >
+                  {n === 1
+                    ? t("Single pen", "एक पेन")
+                    : t("Pack of 5", "5 का पैक")}
+                </button>
+              ))}
+            </div>
+            {matches.map((o) => (
+              <a
+                className="cz-result"
+                key={o.url}
+                href={o.url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <strong>
+                  {o.shop} · {o.color} ↗
+                </strong>
+                <span>
+                  {money(o.price)} / {o.pack} · {money(o.price / o.pack)}{" "}
+                  {t("each", "प्रति पेन")}
+                </span>
+              </a>
+            ))}
+            <a
+              className="cz-result"
+              href="https://www.flipkart.com/hauser-germany-xo-ball-pen/p/itm2ddded6c47631"
+              target="_blank"
+              rel="noreferrer"
+            >
+              <strong>Flipkart · Blue ↗</strong>
+              <span>₹299 / 10 · ₹29.90 {t("each", "प्रति पेन")}</span>
+              <small>
+                {t(
+                  "Search result seen 31 Dec 2026. Confirm the price. Excluded from totals.",
+                  "31 दिसंबर 2026 का खोज परिणाम। कीमत जाँचें। कुल में शामिल नहीं।",
+                )}
+              </small>
+            </a>
+            <p>
+              {t(
+                "Saved prices. Check ink colour and delivery before buying. Savings exclude unconfirmed fees.",
+                "दर्ज कीमतें। रंग और डिलीवरी जाँचें। अपुष्ट शुल्क बचत में शामिल नहीं हैं।",
+              )}
+            </p>
+          </>
+        )}
+        {!matches.length && (
+          <p>
+            {t(
+              "No automatic prices for this pack yet.",
+              "इस पैक की कीमतें अभी उपलब्ध नहीं हैं।",
+            )}
+          </p>
+        )}
         <h3>
-          {t("Check online", "ऑनलाइन देखें")} {pin && "· " + pin}
+          {t("Search stores", "दुकानें खोजें")} {pin && "· " + pin}
         </h3>
         <p>
           {t(
-            "Open a store and confirm the variant, PIN and availability. Enter its price and delivery fee below. No live feed connected. Blank fees count as ₹0.",
-            "दुकान खोलकर उत्पाद और पिन मिलाएँ। कीमत और शुल्क भरें। लाइव कीमत उपलब्ध नहीं। खाली शुल्क ₹0 है।",
+            "Check current prices and delivery for your PIN on each site.",
+            "हर साइट पर अपने पिन के लिए कीमत और डिलीवरी जाँचें।",
           )}
         </p>
-        <div className="offer">
-          <b>{t("Retailer", "दुकान")}</b>
-          <b>{t("Pack ₹", "पैक ₹")}</b>
-          <b>{t("Fee ₹", "शुल्क ₹")}</b>
-        </div>
-        {stores.map(([shop, url]) => (
-          <div key={shop} className="offer">
+        <div className="cz-links">
+          {[
+            ["Google Shopping", "https://www.google.com/search?tbm=shop&q="],
+            ...stores,
+          ].map(([shop, url]) => (
             <a
               target="_blank"
               rel="noreferrer"
-              href={url + encodeURIComponent(name)}
+              key={shop}
+              href={
+                url +
+                encodeURIComponent(
+                  name + (matches.length ? " pack of " + size : ""),
+                )
+              }
             >
-              {shop}
-              <ArrowUpRight />
+              {shop} ↗
             </a>
-            <input
-              {...rupee}
-              aria-label={shop + " price"}
-              placeholder="—"
-              value={values[shop] ?? ""}
-              onChange={(e) => setValues({ ...values, [shop]: e.target.value })}
-            />
-            <input
-              {...rupee}
-              aria-label={shop + " fee"}
-              placeholder="0"
-              value={fees[shop] ?? ""}
-              onChange={(e) => setFees({ ...fees, [shop]: e.target.value })}
-            />
+          ))}
+        </div>
+        <details>
+          <summary>
+            {t("Optional price and delivery adjustments", "वैकल्पिक कीमत और शुल्क")}
+          </summary>
+          <p>{t("Blank delivery fees count as ₹0.", "खाली शुल्क ₹0 है।")}</p>
+          <div className="offer">
+            <b>{t("Retailer", "दुकान")}</b>
+            <b>{t("Pack ₹", "पैक ₹")}</b>
+            <b>{t("Fee ₹", "शुल्क ₹")}</b>
           </div>
-        ))}
+          {stores.map(([shop, url]) => (
+            <div key={shop} className="offer">
+              <a
+                target="_blank"
+                rel="noreferrer"
+                href={url + encodeURIComponent(name)}
+              >
+                {shop}
+                <ArrowUpRight />
+              </a>
+              <input
+                {...rupee}
+                aria-label={shop + " price"}
+                placeholder="—"
+                value={values[shop] ?? ""}
+                onChange={(e) =>
+                  setValues({ ...values, [shop]: e.target.value })
+                }
+              />
+              <input
+                {...rupee}
+                aria-label={shop + " fee"}
+                placeholder="0"
+                value={fees[shop] ?? ""}
+                onChange={(e) => setFees({ ...fees, [shop]: e.target.value })}
+              />
+            </div>
+          ))}
+          {automatic.map((o) => (
+            <label key={o.shop}>
+              {o.shop} · {t("Delivery ₹", "डिलीवरी ₹")}
+              <input
+                {...rupee}
+                value={fees[o.shop] ?? ""}
+                onChange={(e) => setFees({ ...fees, [o.shop]: e.target.value })}
+              />
+            </label>
+          ))}
+        </details>
         {offers.length > entries.length && (
           <p>
             {t(

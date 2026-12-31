@@ -1,0 +1,34 @@
+{
+  "code": "8901765126122",
+  "at": 1798735408759,
+  "offers": [
+    {
+      "shop": "900cart",
+      "color": "Blue",
+      "pack": 1,
+      "price": 1000,
+      "url": "https://www.900cart.com/shop/ix2502990-hauser-germany-xo-ball-pen-blue-4386"
+    },
+    {
+      "shop": "Topperskit",
+      "color": "Black",
+      "pack": 5,
+      "price": 5000,
+      "url": "https://topperskit.com/products/hauser-xo-ball-pen-black-pack-of-1"
+    },
+    {
+      "shop": "Topperskit",
+      "color": "Blue",
+      "pack": 5,
+      "price": 5000,
+      "url": "https://topperskit.com/products/hauser-xo-ball-pen-blue-pack-of-1"
+    },
+    {
+      "shop": "Topperskit",
+      "color": "Red",
+      "pack": 5,
+      "price": 5000,
+      "url": "https://topperskit.com/products/hauser-xo-ball-pen-red-pack-of-1"
+    }
+  ]
+}

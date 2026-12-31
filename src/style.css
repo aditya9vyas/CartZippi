@@ -1226,3 +1226,31 @@ body:has(dialog[open]) {
     flex-wrap: wrap;
   }
 }
+.cz-links,
+.cz-result {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+.cz-links a,
+.cz-links button,
+.cz-result {
+  padding: 10px 12px;
+  background: #f3eeff;
+  border-radius: 12px;
+  color: #5023b4;
+  font-size: 14px;
+  text-decoration: none;
+}
+.cz-links button[aria-pressed="true"] {
+  background: #6232dc;
+  color: white;
+}
+.cz-result {
+  justify-content: space-between;
+}
+dialog summary {
+  cursor: pointer;
+  padding: 12px 0;
+}

@@ -33,7 +33,23 @@ try {
     await btn("Set PIN").click();
     await p.locator("#pin").fill("452010");
     await btn("Save PIN").click();
+    await p.getByLabel("Search product").fill("8901765126122");
+    await btn("Compare").click();
+    await p.getByText("900cart · Blue ↗").waitFor();
+    await p.getByPlaceholder("₹", { exact: true }).fill("12");
+    await p.getByText(/Save online ₹2 /).waitFor();
+    await btn("Pack of 5").click();
+    await p.getByText("Topperskit · Blue ↗").waitFor();
+    assert.equal(
+      await p.getByPlaceholder("₹", { exact: true }).inputValue(),
+      "",
+    );
+    await p.getByPlaceholder("₹", { exact: true }).fill("45");
+    await p.getByText(/Save in store ₹5 /).waitFor();
+    await fits();
+    await btn("Close").click();
     await btn("Amul Ghee 1L").click();
+    await p.getByText("Optional price and delivery adjustments").click();
     await p.getByPlaceholder("₹", { exact: true }).fill("500");
     await p.getByLabel("Amazon price").fill("420");
     await p.getByLabel("Amazon fee").fill("30");
