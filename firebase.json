@@ -23,6 +23,15 @@
             "value": "camera=(self), microphone=(self), geolocation=(self)"
           }
         ]
+      },
+      {
+        "source": "**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache, must-revalidate"
+          }
+        ]
       }
     ],
     "rewrites": [

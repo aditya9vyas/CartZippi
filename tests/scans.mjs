@@ -1,17 +1,23 @@
 import { chromium } from "@playwright/test";
 import assert from "node:assert/strict";
-import { preview } from "vite";
-const server = process.env.SITE
-  ? null
-  : await preview({
-      preview: { host: "127.0.0.1", port: 4173, strictPort: true },
-    });
+import { createServer } from "vite";
+const server = await createServer({
+  mode: "emulator",
+  server: { host: "127.0.0.1", port: 4173, strictPort: true },
+});
+await server.listen();
 const browser = await chromium.launch({ channel: "chrome" });
 try {
   const p = await browser.newPage();
   p.setDefaultTimeout(30000);
   p.on("pageerror", (e) => console.log(e.message));
-  await p.goto(process.env.SITE || "http://127.0.0.1:4173/");
+  await p.goto("http://127.0.0.1:4173");
+  await p.getByRole("button", { name: "New account" }).click();
+  await p.getByLabel("Email").fill(crypto.randomUUID() + "@example.com");
+  await p.getByLabel("Password").fill(crypto.randomUUID());
+  await p.getByRole("button", { name: "Create account" }).click();
+  await p.getByText("Personal account").waitFor();
+
   for (const type of ["barcode", "receipt"]) {
     const png = await p.evaluate((type) => {
       const canvas = document.createElement("canvas");
@@ -96,5 +102,5 @@ try {
   }
 } finally {
   await browser.close();
-  if (server) server.httpServer.close();
+  await server.close();
 }

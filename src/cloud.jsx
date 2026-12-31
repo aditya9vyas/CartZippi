@@ -74,7 +74,10 @@ export async function save(u, data) {
   await pending;
 }
 export function connect(load, toast) {
-  if (!auth || (!testing && import.meta.env.VITE_AUTH !== "enabled")) return;
+  if (!auth || (!testing && import.meta.env.VITE_AUTH !== "enabled")) {
+    load(null);
+    return;
+  }
   return onAuthStateChanged(auth, async (u) => {
     if (!u) {
       load(null);
@@ -90,7 +93,7 @@ export function connect(load, toast) {
         load(u, r.data()?.data);
       }
     } catch {
-      toast("Could not load account. Using guest mode.");
+      toast("Could not load account.");
       if (auth.currentUser === u) await signOut(auth);
     }
   });
@@ -271,8 +274,8 @@ export function Account({ user, t, saving, syncError, retry }) {
     return (
       <p>
         {t(
-          "Guest mode · Account sync is unavailable.",
-          "अतिथि मोड · खाता सिंक उपलब्ध नहीं।",
+          "Sign-in is unavailable. Please try again later.",
+          "साइन इन उपलब्ध नहीं है। बाद में कोशिश करें।",
         )}
       </p>
     );
@@ -292,27 +295,46 @@ export function Account({ user, t, saving, syncError, retry }) {
         );
       }}
     >
+      <h1>
+        {signup
+          ? t("Create your account", "खाता बनाएँ")
+          : t("Welcome back", "फिर से स्वागत है")}
+      </h1>
       <p>
-        {t(
-          "Save private lists across devices and share a live family checklist. Guest lists stay on this browser.",
-          "अपनी सूचियाँ सहेजें और परिवार से लाइव सूची साझा करें। अतिथि सूचियाँ इसी ब्राउज़र में रहेंगी।",
-        )}
+        {signup
+          ? t(
+              "Join CartZippi to start your first list.",
+              "पहली सूची बनाने के लिए जुड़ें।",
+            )
+          : t(
+              "Sign in to CartZippi to continue.",
+              "जारी रखने के लिए साइन इन करें।",
+            )}
       </p>
       {!testing && import.meta.env.VITE_GOOGLE === "enabled" && (
-        <button
-          type="button"
-          className="secondary wide"
-          disabled={busy}
-          onClick={() =>
-            run(() => signInWithPopup(auth, new GoogleAuthProvider()))
-          }
-        >
-          {t("Continue with Google", "Google से जारी रखें")}
-        </button>
+        <>
+          <button
+            type="button"
+            className="secondary wide google"
+            disabled={busy}
+            onClick={() =>
+              run(() => signInWithPopup(auth, new GoogleAuthProvider()))
+            }
+          >
+            {t("Continue with Google", "Google से जारी रखें")}
+          </button>
+          <div className="divider">{t("or use email", "या ईमेल से")}</div>
+        </>
       )}
       <label>
-        Email
-        <input required type="email" name="email" autoComplete="email" />
+        {t("Email", "ईमेल")}
+        <input
+          required
+          type="email"
+          name="email"
+          autoComplete="email"
+          placeholder="you@example.com"
+        />
       </label>
       <label>
         {t("Password", "पासवर्ड")}

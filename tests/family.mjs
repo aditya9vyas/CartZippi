@@ -22,7 +22,7 @@ async function member(label) {
   p.on("pageerror", (e) => errors.push(e.message));
   p.setDefaultTimeout(9000);
   await p.goto("http://127.0.0.1:5198");
-  await button(p, "Account").click();
+
   await button(p, "New account").click();
   await p
     .getByLabel("Email")
@@ -77,7 +77,7 @@ try {
   assert.equal(await b.getByRole("button", { name: /Family tea/ }).count(), 0);
   await button(a, "Account").click();
   await button(a, "Sign out").click();
-  await a.getByText(/Guest · Saved/).waitFor();
+  await button(a, "Sign in").waitFor();
   assert.equal(await a.getByText("Family tea").count(), 0);
   assert.deepEqual(errors, []);
   console.log(

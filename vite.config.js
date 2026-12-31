@@ -19,7 +19,18 @@ export default defineConfig({
       workbox: {
         globIgnores: ["ocr/**"],
         globPatterns: ["**/*.{js,html,css,svg,woff2,webp,png}"],
-        navigateFallbackDenylist: [/^\/__/],
+        navigateFallback: null,
+        directoryIndex: null,
+        runtimeCaching: [
+          {
+            urlPattern: ({ request, url }) =>
+              request.mode === "navigate" &&
+              url.origin === self.location.origin &&
+              !url.pathname.startsWith("/__/"),
+            handler: "NetworkOnly",
+            options: { precacheFallback: { fallbackURL: "index.html" } },
+          },
+        ],
       },
     }),
   ],

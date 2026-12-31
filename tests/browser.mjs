@@ -1,11 +1,11 @@
 import { chromium } from "@playwright/test";
-import { preview } from "vite";
+import { createServer } from "vite";
 import assert from "node:assert/strict";
-const server = process.env.SITE
-  ? null
-  : await preview({
-      preview: { host: "127.0.0.1", port: 4173, strictPort: true },
-    });
+const server = await createServer({
+  mode: "emulator",
+  server: { host: "127.0.0.1", port: 4173, strictPort: true },
+});
+await server.listen();
 const b = await chromium.launch({ channel: "chrome" });
 try {
   for (const width of [1366, 390, 320]) {
@@ -13,7 +13,13 @@ try {
     const errors = [];
     p.on("pageerror", (e) => errors.push(String(e)));
     p.setDefaultTimeout(6000);
-    await p.goto(process.env.SITE || "http://127.0.0.1:4173");
+    await p.goto("http://127.0.0.1:4173");
+    await p.getByRole("button", { name: "New account" }).click();
+    await p.getByLabel("Email").fill(crypto.randomUUID() + "@example.com");
+    await p.getByLabel("Password").fill(crypto.randomUUID());
+    await p.getByRole("button", { name: "Create account" }).click();
+    await p.getByText("Personal account").waitFor();
+
     const btn = (name) => p.getByRole("button", { name, exact: true }).first();
     await btn("Amul Ghee 1L").waitFor();
     await p.evaluate(async () => {
@@ -68,15 +74,15 @@ try {
     assert.equal(await btn("Collect Tea").count(), 1);
     await btn("Language").click();
     await fits();
-    await p.evaluate(() => navigator.serviceWorker.ready);
-    await p.context().setOffline(true);
-    await p.reload();
-    await btn("Collect Tea").waitFor();
+    await btn("Account").click();
+    await btn("साइन आउट").click();
+    await btn("Sign in").waitFor();
+    assert.equal(await p.locator("nav").count(), 0);
     assert.deepEqual(errors, []);
     console.log("Passed", width);
     await p.close();
   }
 } finally {
   await b.close();
-  if (server) server.httpServer.close();
+  await server.close();
 }

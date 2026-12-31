@@ -17,6 +17,11 @@ if (!live) await server.listen();
 const browser = await chromium.launch({ channel: "chrome" });
 const click = (p, name) =>
   p.getByRole("button", { name, exact: true }).first().click();
+async function clickCheck(p) {
+  await p.getByRole("button", { name: "Sign in", exact: true }).waitFor();
+  assert.equal(await p.locator("nav").count(), 0);
+  assert.equal(await p.getByLabel("Add item", { exact: true }).count(), 0);
+}
 const accounts = [];
 const errors = [];
 async function page() {
@@ -30,7 +35,6 @@ async function page() {
   return p;
 }
 async function login(p, credentials, signup = false) {
-  await click(p, "Account");
   if (signup) await click(p, "New account");
   await p.getByLabel("Email", { exact: true }).fill(credentials.email);
   await p.getByLabel("Password", { exact: true }).fill(credentials.password);
@@ -43,8 +47,22 @@ async function create() {
     email: "cz-smoke-" + crypto.randomUUID() + "@example.com",
     password: crypto.randomUUID(),
   };
-  await p.getByLabel("Add item", { exact: true }).fill("Only guest");
-  await click(p, "Add");
+  await p.getByRole("button", { name: "Sign in", exact: true }).waitFor();
+  assert.equal(await p.getByLabel("Add item", { exact: true }).count(), 0);
+  await p.evaluate(() =>
+    localStorage.setItem(
+      "cz-guest",
+      JSON.stringify({
+        lists: [
+          {
+            name: "Shopping list",
+            id: "legacy",
+            items: [{ name: "Only guest", qty: 1 }],
+          },
+        ],
+      }),
+    ),
+  );
   await login(p, credentials, true);
   accounts.push({ p, credentials });
   assert.equal(await p.getByText("Only guest").count(), 0);
@@ -60,8 +78,8 @@ async function cleanup({ p, credentials }) {
   await click(p, "Delete account");
   await p.getByLabel("Confirm password").fill(credentials.password);
   await click(p, "Permanently delete account");
-  await p.getByText(/Guest · Saved/).waitFor();
-  await p.getByText("Only guest", { exact: true }).waitFor();
+  await clickCheck(p);
+  assert.equal(await p.getByText("Only guest", { exact: true }).count(), 0);
   console.log("Temporary account removed");
 }
 try {
@@ -75,7 +93,7 @@ try {
   await click(a, "Add");
   await click(a, "Account");
   await click(a, "Sign out");
-  await a.getByText(/Guest · Saved/).waitFor();
+  await clickCheck(a);
   await login(a, accounts[0].credentials);
   await click(a, "My lists");
   await a.getByLabel("Choose list").selectOption({ index: 1 });

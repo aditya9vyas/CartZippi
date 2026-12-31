@@ -5,7 +5,7 @@ try {
   const p = await browser.newPage({ viewport: { width: 390, height: 844 } });
   p.setDefaultTimeout(20000);
   await p.goto("https://cartzippi-aditya9vyas.web.app");
-  await p.getByRole("button", { name: "Account", exact: true }).click();
+
   const [popup] = await Promise.all([
     p.waitForEvent("popup"),
     p.getByRole("button", { name: "Continue with Google" }).click(),

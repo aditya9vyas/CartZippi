@@ -58,7 +58,8 @@ import {
   receipt,
 } from "./core";
 import "./style.css";
-import { Account, Family, connect, save } from "./cloud";
+import { LoginGate } from "./login";
+import { Account, Family, save } from "./cloud";
 const id = () => crypto.randomUUID();
 const stamp = () => new Date().toISOString();
 const date = (d) =>
@@ -139,13 +140,12 @@ function Sheet({ title, close, children }) {
     </dialog>
   );
 }
-function App() {
-  const [d, set] = state(() => migrate(local())),
-    [user, auth] = state(null),
+function App({ user, data }) {
+  const [d, set] = state(() => migrate(data || initial())),
     [saving, setSaving] = state(false),
     [syncError, failSync] = state(""),
     [idx, setIdx] = state(
-      () => Number(sessionStorage.getItem("cz-selected")) || 0,
+      () => Number(sessionStorage.getItem("cz-selected-" + user.uid)) || 0,
     ),
     [page, change] = state("home"),
     [modal, open] = state(""),
@@ -160,9 +160,9 @@ function App() {
     [report, review] = state(null);
   const sequence = useRef(0),
     toastTimer = useRef(),
-    current = useRef(null);
+    current = useRef(user);
   function index(n) {
-    sessionStorage.setItem("cz-selected", n);
+    sessionStorage.setItem("cz-selected-" + user.uid, n);
     setIdx(n);
   }
   function toast(s) {
@@ -182,24 +182,10 @@ function App() {
     window.scrollTo(0, 0);
   }
   effect(
-    () =>
-      connect((u, data) => {
-        if (!u && !current.current) return;
-        current.current = u;
-        sequence.current++;
-        setSaving(false);
-        failSync("");
-        notify("");
-        auth(u);
-        set(migrate(u ? data || initial() : local()));
-        query("");
-        edit(null);
-        review(null);
-        scanText("");
-        setBill("");
-        index(0);
-        go("home");
-      }, toast),
+    () => () => {
+      current.current = null;
+      clearTimeout(toastTimer.current);
+    },
     [],
   );
   effect(() => {
@@ -243,13 +229,7 @@ function App() {
   function patch(fields) {
     const next = { ...d, ...fields };
     set(next);
-    if (user) sync(next);
-    else
-      try {
-        localStorage.setItem("cz-guest", JSON.stringify(next));
-      } catch {
-        toast("Browser storage unavailable. Export a copy.");
-      }
+    sync(next);
   }
   function list(fields, extra = {}) {
     if (fields.shops) {
@@ -997,9 +977,7 @@ function App() {
           </article>
         )}
         <footer>
-          {user
-            ? t("Personal account", "निजी खाता")
-            : t("Guest · Saved in this browser", "अतिथि · इसी ब्राउज़र में सहेजा")}
+          {t("Personal account", "निजी खाता")}
           <button onClick={() => open("account")}>
             {t("Privacy & settings", "गोपनीयता और सेटिंग्स")}
           </button>
@@ -1067,7 +1045,7 @@ function App() {
         <Sheet title={t("Account & privacy", "खाता और गोपनीयता")} close={close}>
           <Account {...{ user, t, saving, syncError }} retry={() => sync(d)} />
           {user && saving && <p role="status">{t("Saving…", "सहेज रहे हैं…")}</p>}
-          {user && (
+          {local().lists.some((v) => v.items.length > 0) && (
             <details>
               <summary>{t("Copy a guest list", "अतिथि सूची कॉपी करें")}</summary>
               <p>
@@ -1117,8 +1095,8 @@ function App() {
           </button>
           <p>
             {t(
-              "Guest data is visible to anyone using this browser profile. Account data is separate. Only explicitly shared lists go to your family.",
-              "अतिथि डेटा इस ब्राउज़र में दिखता है। खाते का डेटा अलग है। सिर्फ़ साझा सूचियाँ परिवार को दिखती हैं।",
+              "Only the lists you share go to your family. Sign out when you finish on a shared device.",
+              "सिर्फ़ साझा सूचियाँ परिवार को दिखती हैं। साझा डिवाइस पर काम के बाद साइन आउट करें।",
             )}
           </p>
           <button
@@ -1893,4 +1871,8 @@ function Compare({ draft, t, l, close, toast, watch, pin, d, commit }) {
     </Sheet>
   );
 }
-createRoot(document.getElementById("root")).render(<App />);
+createRoot(document.getElementById("root")).render(
+  <LoginGate>
+    {(session) => <App key={session.user.uid} {...session} />}
+  </LoginGate>,
+);
