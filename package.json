@@ -1,0 +1,31 @@
+{
+  "name": "cartzippi",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test": "node --test tests/*.test.js",
+    "preview": "vite preview",
+    "prebuild": "node prepare.js",
+    "predev": "node prepare.js"
+  },
+  "dependencies": {
+    "@zxing/browser": "^0.2.1",
+    "@zxing/library": "^0.23.0",
+    "firebase": "^13.5.1",
+    "lucide-react": "^1.98.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tesseract.js": "^7.0.0"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "@playwright/test": "^1.66.1",
+    "@tesseract.js-data/eng": "^1.0.0",
+    "firebase-tools": "^16.0.1",
+    "prettier": "^3.10.3",
+    "vite": "^8.4.6",
+    "vite-plugin-pwa": "^2.0.0"
+  }
+}

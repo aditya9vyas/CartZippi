@@ -50,3 +50,9 @@ Earlier ideas for later review include AI shopping guidance and image-based prod
 ### 31 December 2026 — Planning checkpoint
 - Inspected the initial draft and Git state. Created HANDOVER.md only in this session's documentation step. No application tests run. No Git commits or remote at inspection.
 - Remaining work covers all ten milestones. Await start authorization, then perform the pricing feasibility checks above.
+
+### Development started
+- Initial checkpoint c05158d pushed to private https://github.com/aditya9vyas/CartZippi. React/Vite, Firebase, ZXing and Tesseract installed. npm test passed three calculation tests. Pricing validation blocked by missing SerpApi credentials and retailer feeds. No live quotes verified for any PIN. Implement manual comparison and store links.
+- React UI work in progress in src/main.jsx. Local price entry, fee and basket handling, lists, OCR and barcode components written. Firebase project cartzippi-aditya9vyas and Mumbai database created. Private web SDK config sourced via Firebase CLI into ignored .env.local. Next connect cloud accounts and verify UI.
+- Guest release candidate built. npm run build, npm test and node tests/browser.mjs passed (Chrome 1366,390,320 including offline reload, Hindi, import, checkout). Fixed lost selected list on reload. Local Firestore emulator privacy and invite tests passed via npx firebase emulators:exec --only firestore --project demo-cartzippi 'node tests/rules.mjs'. npm audit --omit=dev found no vulnerabilities. No physical device tests yet.
+- Identity Platform API refused free initialization. Billing remains off. Use Firebase Console Authentication Get started, enable free Email/Password then set VITE_AUTH=enabled, separately enable Google then VITE_GOOGLE=enabled. Do not switch to a billed plan. Account modules are gated until verified. Guest checklist transfer via share/copy and paste is available.

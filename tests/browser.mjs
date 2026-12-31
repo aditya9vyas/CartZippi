@@ -1,0 +1,67 @@
+import { chromium } from "@playwright/test";
+import { preview } from "vite";
+import assert from "node:assert/strict";
+const server = process.env.SITE
+  ? null
+  : await preview({
+      preview: { host: "127.0.0.1", port: 4173, strictPort: true },
+    });
+const b = await chromium.launch({ channel: "chrome" });
+try {
+  for (const width of [1366, 390, 320]) {
+    const p = await b.newPage({ viewport: { width, height: 900 } });
+    const errors = [];
+    p.on("pageerror", (e) => errors.push(String(e)));
+    p.setDefaultTimeout(6000);
+    await p.goto(process.env.SITE || "http://127.0.0.1:4173");
+    const btn = (name) => p.getByRole("button", { name, exact: true }).first();
+    await btn("Amul Ghee 1L").waitFor();
+    await p.evaluate(async () => {
+      await document.fonts.ready;
+      await Promise.all([...document.images].map((i) => i.decode()));
+    });
+    await p.screenshot({ path: "/tmp/cart" + width + ".png", fullPage: true });
+    const fits = async () =>
+      assert.equal(await p.evaluate(() => document.body.scrollWidth), width);
+    await fits();
+    await btn("Set PIN").click();
+    await p.locator("#pin").fill("452010");
+    await btn("Save PIN").click();
+    await btn("Amul Ghee 1L").click();
+    await p.getByPlaceholder("₹", { exact: true }).fill("500");
+    await p.getByLabel("Amazon price").fill("420");
+    await p.getByLabel("Amazon fee").fill("30");
+    await p.getByText("Save online ₹50 (10%)").waitFor();
+    await btn("Add to list").click();
+    await btn("View lists").click();
+    await btn("Collect Amul Ghee 1L").click();
+    await btn("Finish trip").click();
+    await p.getByLabel("Amount actually paid").fill("410");
+    await btn("Confirm purchase").click();
+    await p.getByText(/Saved offline ₹40/).waitFor();
+    await btn("Close").click();
+    await btn("Pantry").click();
+    await p
+      .getByRole("button", { name: /Amul Ghee 1L/ })
+      .first()
+      .waitFor();
+    await fits();
+    await btn("Add").click();
+    await btn("Family").click();
+    await p.locator("[name=copy]").fill("Home\n☐ Tea × 3");
+    await btn("Import as new list").click();
+    await btn("Collect Tea").waitFor();
+    await btn("Language").click();
+    await fits();
+    await p.evaluate(() => navigator.serviceWorker.ready);
+    await p.context().setOffline(true);
+    await p.reload();
+    await btn("Collect Tea").waitFor();
+    assert.deepEqual(errors, []);
+    console.log("Passed", width);
+    await p.close();
+  }
+} finally {
+  await b.close();
+  if (server) server.httpServer.close();
+}

@@ -1,0 +1,37 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function signed(){return request.auth != null;}
+  function me(){return request.auth.uid;}
+  match /private/{uid} {allow get,write: if signed() && me()==uid;}
+  match /links/{uid} {allow get,write: if signed() && me()==uid;}
+  match /invites/{token} {
+   allow get: if signed() && resource.data.expires > request.time;
+   allow create: if signed() && token.size()==36 && request.resource.data.owner==me()
+    && request.resource.data.expires < request.time + duration.value(25,'h')
+    && get(/databases/$(database)/documents/groups/$(request.resource.data.room)).data.owner==me();
+   allow delete: if signed() && (resource.data.owner==me() ||
+     me() in getAfter(/databases/$(database)/documents/groups/$(resource.data.room)).data.members);
+  }
+  match /groups/{room} {
+   function member(){return signed() && me() in resource.data.members;}
+   function join(){
+    let key=request.resource.data.invite;
+    let path=/databases/$(database)/documents/invites/$(key);
+    return signed() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members','invite'])
+      && request.resource.data.members==resource.data.members.concat([me()])
+      && get(path).data.room==room && get(path).data.expires>request.time && !existsAfter(path);
+   }
+   allow get: if member();
+   allow create: if signed() && request.resource.data.owner==me() && request.resource.data.members==[me()]
+      && request.resource.data.items is list && request.resource.data.name is string;
+   allow update: if (member() && (
+     (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['items']) && request.resource.data.items is list && request.resource.data.items.size()<=300)
+     || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members']) &&
+       resource.data.owner in request.resource.data.members &&
+       ((me()==resource.data.owner && resource.data.members.hasAll(request.resource.data.members)) ||
+       request.resource.data.members==resource.data.members.removeAll([me()]))))) || join();
+   allow delete: if member() && resource.data.owner==me();
+  }
+ }
+}
