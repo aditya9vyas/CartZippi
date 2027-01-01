@@ -1276,3 +1276,34 @@ dialog summary {
 .pack-status.different {
   color: #98410a;
 }
+.family-updates {
+  border: 1px solid #dfd6fa;
+  border-radius: 16px;
+  padding: 12px;
+  margin: 16px 0;
+  overflow-wrap: anywhere;
+}
+.family-updates summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: #5931b5;
+}
+.family-updates section {
+  border-radius: 12px;
+  background: #f7f4ff;
+  padding: 12px;
+  margin: 12px 0;
+}
+.family-updates img,
+.family-updates audio {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  object-fit: contain;
+}
+.family-updates p {
+  white-space: pre-line;
+}
+.family-updates .line {
+  flex-wrap: wrap;
+}

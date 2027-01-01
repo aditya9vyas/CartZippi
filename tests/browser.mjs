@@ -1,3 +1,4 @@
+import snapshot from "../src/prices.json" with { type: "json" };
 import { chromium } from "@playwright/test";
 import { createServer } from "vite";
 import assert from "node:assert/strict";
@@ -62,7 +63,9 @@ try {
     await p.getByText("900cart · Blue ↗").waitFor();
     if (pilot) await p.getByText("Sample retailer · ₹1 ↗").waitFor();
     await p.getByPlaceholder("₹", { exact: true }).fill("12");
-    await p.getByText(/Save online ₹2 /).waitFor();
+    if (Date.now() - snapshot.at <= 86400000)
+      await p.getByText(/Save online ₹2 /).waitFor();
+    else await p.getByText(/Expired prices excluded/).waitFor();
     if (pilot) {
       await p.getByText("Different pack · Excluded").waitFor();
       assert.equal(
@@ -76,7 +79,9 @@ try {
       await btn("Same pack · Use price").click();
       await p.getByText(/Save online ₹11 /).waitFor();
       await btn("Included · Remove").click();
-      await p.getByText(/Save online ₹2 /).waitFor();
+      if (Date.now() - snapshot.at <= 86400000)
+        await p.getByText(/Save online ₹2 /).waitFor();
+      else await p.getByText(/Expired prices excluded/).waitFor();
     }
     await btn("Pack of 5").click();
     await p.getByText("Topperskit · Blue ↗").waitFor();
@@ -85,7 +90,9 @@ try {
       "",
     );
     await p.getByPlaceholder("₹", { exact: true }).fill("45");
-    await p.getByText(/Save in store ₹5 /).waitFor();
+    if (Date.now() - snapshot.at <= 86400000)
+      await p.getByText(/Save in store ₹5 /).waitFor();
+    else await p.getByText(/Expired prices excluded/).waitFor();
     await fits();
     await btn("Close").click();
     await btn("Amul Ghee 1L").click();
@@ -103,6 +110,17 @@ try {
     await p.getByText(/Saved offline ₹40/).waitFor();
     await btn("Close").click();
     await btn("Pantry").click();
+    if (pilot) {
+      await btn("Alerts").click();
+      await p.locator("input[name=name]").fill("Hauser XO Blue");
+      await p.locator("input[name=target]").fill("30");
+      await btn("Set alert").click();
+      await btn("Enable daily checks").click();
+      await p.getByText(/Sample retailer · ₹1/).waitFor();
+      await btn("Stop daily checks").click();
+      await p.getByLabel("Delete alert").first().click();
+      await btn("Close").click();
+    }
     await p
       .getByRole("button", { name: /Amul Ghee 1L/ })
       .first()
@@ -118,7 +136,11 @@ try {
     await p.getByText("Net savings in store").waitFor();
     await p.locator(".stats").getByText("₹40", { exact: true }).waitFor();
     await btn("Pantry").click();
+    await p.context().setOffline(true);
+    await p.getByText(/Keep this tab open/).waitFor();
     await btn("Add").click();
+    await p.context().setOffline(false);
+    await p.getByText(/Keep this tab open/).waitFor({ state: "detached" });
     await btn("Family").click();
     await p.locator("[name=copy]").fill("Home\n☐ Tea × 3");
     await btn("Import as new list").click();

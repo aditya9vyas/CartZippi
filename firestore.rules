@@ -28,15 +28,33 @@ service cloud.firestore {
      && aliases is map && aliases.diff(resource.data.get('aliases',{})).affectedKeys().hasOnly([me()])
      && aliases[me()] is string && aliases[me()].size()<=36;
    }
+   function ownUpdate(){
+    let updates=request.resource.data.updates;
+    let before=resource.data.get('updates',{});
+    let entry=updates.get(me(),{});
+    return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['updates'])
+      && updates is map && updates.size()<=12 && updates.diff(before).affectedKeys().hasOnly([me()])
+      && (!(me() in updates) || (entry is map && entry.keys().hasOnly(['text','media','at'])
+      && entry.at==request.time && entry.text is string && entry.text.size()<=500
+      && entry.media is string && entry.media.size()<=52000));
+   }
+   function removedOnly(){
+    let previous=resource.data.get('updates',{});
+    let next=request.resource.data.get('updates',{});
+    let diff=next.diff(previous);
+    return diff.addedKeys().size()==0 && diff.changedKeys().size()==0
+     && diff.removedKeys().hasOnly(resource.data.members.removeAll(request.resource.data.members))
+     && !next.keys().hasAny(resource.data.members.removeAll(request.resource.data.members));
+   }
    allow get: if member();
-   allow create: if signed() && request.resource.data.owner==me() && request.resource.data.members==[me()]
+   allow create: if signed() && request.resource.data.owner==me() && request.resource.data.members==[me()] && !('updates' in request.resource.data)
       && request.resource.data.items is list && request.resource.data.name is string;
    allow update: if (member() && (
      (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['items']) && request.resource.data.items is list && request.resource.data.items.size()<=300)
-     || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members']) &&
+     || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members','updates']) && removedOnly() &&
        resource.data.owner in request.resource.data.members &&
        ((me()==resource.data.owner && resource.data.members.hasAll(request.resource.data.members)) ||
-       request.resource.data.members==resource.data.members.removeAll([me()]))))) || (member() && editOwnAlias()) || join();
+       request.resource.data.members==resource.data.members.removeAll([me()]))))) || (member() && (editOwnAlias() || ownUpdate())) || join();
    allow delete: if member() && resource.data.owner==me();
   }
  }

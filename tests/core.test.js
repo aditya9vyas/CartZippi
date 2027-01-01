@@ -115,3 +115,25 @@ test("Receipt candidates skip payment data and tax lines", () => {
     ],
   );
 });
+test("old offers are excluded and large store sets retain complete and split options", () => {
+  const shops = Array.from({ length: 38 }, (_, i) => ({
+    name: "s" + i,
+    fee: 0,
+    min: 0,
+  }));
+  const rows = [0, 1].map((index) => ({
+    qty: 1,
+    offers: shops.map(({ name }, i) => ({
+      shop: name,
+      pin: "A",
+      price: i === index + 35 ? 1 : 100,
+      at: new Date().toISOString(),
+    })),
+  }));
+  assert.equal(baskets(rows, shops, "A").best.total, 2);
+  rows[0].offers[35].at = "2020-01-01";
+  const r = baskets(rows, shops, "A");
+  assert.equal(r.rows[35].stale, 1);
+  assert.equal(r.best.total, 101);
+  assert.equal(eligibleOffers([rows[0].offers[35]], shops, 1).length, 0);
+});

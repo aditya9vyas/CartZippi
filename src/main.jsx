@@ -1,4 +1,4 @@
-import { Shopping, ShoppingNotice } from "./shopping";
+import { Shopping, ShoppingNotice, usePriceChecks } from "./shopping";
 import { identify, prices, resolveCode } from "./catalog";
 import snapshot from "./prices.json";
 import { ReviewReceipt } from "./receipt";
@@ -55,6 +55,7 @@ import {
   normalized,
   estimate,
   baskets,
+  staleOffer,
   migrate,
   delivery,
   eligibleOffers,
@@ -195,7 +196,30 @@ function App({ user, data }) {
     document.documentElement.lang = d.hi ? "hi" : "en";
     document.body.classList.toggle("large", d.large);
   }, [d.hi, d.large]);
+  const [offline, setOffline] = state(!navigator.onLine);
+  const unsynced = useRef(null);
+  effect(() => {
+    function reconnect() {
+      setOffline(false);
+      if (unsynced.current) sync(unsynced.current);
+    }
+    function disconnect() {
+      setOffline(true);
+    }
+    window.addEventListener("online", reconnect);
+    window.addEventListener("offline", disconnect);
+    return () => {
+      window.removeEventListener("online", reconnect);
+      window.removeEventListener("offline", disconnect);
+    };
+  }, []);
   function sync(next) {
+    if (!navigator.onLine) {
+      unsynced.current = next;
+      setSaving(true);
+      return;
+    }
+    unsynced.current = null;
     const seq = ++sequence.current;
     setSaving(true);
     save(user, next)
@@ -217,7 +241,7 @@ function App({ user, data }) {
         );
       })
       .finally(() => {
-        if (sequence.current === seq) setSaving(false);
+        if (sequence.current === seq && !unsynced.current) setSaving(false);
       });
   }
   effect(() => {
@@ -296,6 +320,7 @@ function App({ user, data }) {
         ...trips.flatMap((x) => x.items.map((i) => i.name)),
       ]),
     ];
+  const monitor = usePriceChecks(user, d.watch);
   const alerts = d.watch.filter((w) => w.target != null);
   function speak() {
     const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -567,11 +592,34 @@ function App({ user, data }) {
         </div>
       </header>
       <main className="wrap">
+        {offline && (
+          <p role="status" className="summary">
+            {t(
+              "Offline · Keep this tab open. List edits will sync when you reconnect.",
+              "ऑफ़लाइन · टैब खुला रखें। कनेक्शन लौटने पर सूची सहेजी जाएगी।",
+            )}
+          </p>
+        )}
         {syncError && (
           <button className="danger wide" onClick={() => open("account")}>
             {syncError}
           </button>
         )}
+        {page === "home" &&
+          monitor.enabled &&
+          alerts.some(
+            (w) =>
+              monitor.checks[w.name]?.offer &&
+              monitor.checks[w.name].target === w.target,
+          ) && (
+            <button className="secondary wide" onClick={() => open("alerts")}>
+              <Bell />
+              {t(
+                "Possible price drop · Review offers",
+                "कीमत कम हो सकती है · ऑफ़र देखें",
+              )}
+            </button>
+          )}
         {page === "home" && (
           <>
             <section className="hero">
@@ -781,13 +829,41 @@ function App({ user, data }) {
                       : ""}
                   </p>
                 )}
+                {l.items.some((i) => i.price == null) && (
+                  <p>
+                    {t("Missing shelf prices", "दुकान की कीमत बाकी")} ·{" "}
+                    {l.items
+                      .filter((i) => i.price == null)
+                      .map((i) => i.name)
+                      .join(", ")}
+                  </p>
+                )}
                 <h3>
                   {t("Online baskets", "ऑनलाइन कार्ट")} ·{" "}
                   {pin || t("No PIN", "पिन नहीं")}
                 </h3>
+                {comparison.rows.some((s) => s.stale > 0) && (
+                  <p role="status">
+                    {t(
+                      "Prices over 24 hours old are excluded. Reopen these items to refresh.",
+                      "24 घंटे से पुरानी कीमतें हटाई गई हैं। फिर से सामान खोलें।",
+                    )}
+                  </p>
+                )}
                 {comparison.rows.map((s) => (
                   <div className="line" key={s.name}>
-                    {s.name}
+                    <span>
+                      {s.name}
+                      {!s.feeKnown && (
+                        <small> · {t("Fee unconfirmed", "शुल्क अपुष्ट")}</small>
+                      )}
+                      {s.stale > 0 && (
+                        <small>
+                          {" "}
+                          · {s.stale} {t("expired", "पुरानी")}
+                        </small>
+                      )}
+                    </span>
                     <small>
                       {s.missing
                         ? s.missing + t(" missing", " बाकी")
@@ -833,8 +909,8 @@ function App({ user, data }) {
                 )}
                 <p>
                   {t(
-                    "Tap an item to compare prices. Online totals use saved offers and fees for this PIN. Check availability at checkout.",
-                    "कीमत भरने के लिए सामान चुनें। डिलीवरी जाँचें।",
+                    "Totals use offers saved for this PIN. Unconfirmed fees count as ₹0. Check final charges and availability at checkout.",
+                    "इस पिन के लिए सहेजी कीमतें। अपुष्ट शुल्क ₹0 माना है। अंतिम शुल्क और उपलब्धता जाँचें।",
                   )}
                 </p>
                 <button className="secondary wide" onClick={() => open("fees")}>
@@ -1282,6 +1358,7 @@ function App({ user, data }) {
                 shops: activeShops.map((s, k) => ({
                   ...s,
                   fee: paise(f.get("f" + k)),
+                  feeKnown: f.get("f" + k) !== "",
                   min: paise(f.get("m" + k)),
                 })),
               });
@@ -1304,7 +1381,8 @@ function App({ user, data }) {
                       <input
                         {...rupee}
                         name={"f" + k}
-                        defaultValue={s.fee / 100}
+                        placeholder="—"
+                        defaultValue={s.feeKnown || s.fee ? s.fee / 100 : ""}
                       />
                     </label>
                     <label>
@@ -1436,9 +1514,8 @@ function App({ user, data }) {
             onSubmit={(e) => {
               e.preventDefault();
               const selected = done.length ? done : l.items;
-              const online = baskets(selected, activeShops, pin)
-                .rows.filter((s) => s.total != null)
-                .sort((a, b) => a.total - b.total)[0];
+              const options = baskets(selected, activeShops, pin);
+              const online = options.best;
               const r = {
                 id: id(),
                 at: stamp(),
@@ -1447,7 +1524,15 @@ function App({ user, data }) {
                 paid: paise(bill),
                 shelf: estimate(selected),
                 online: online?.total ?? null,
-                retailer: online?.name || "",
+                retailer: online
+                  ? [...new Set(online.assignment)].join(" + ")
+                  : "",
+                estimated: online
+                  ? options.limited ||
+                    activeShops.some(
+                      (s) => online.assignment.includes(s.name) && !s.feeKnown,
+                    )
+                  : false,
               };
               list(
                 { items: done.length ? l.items.filter((i) => !i.done) : [] },
@@ -1474,9 +1559,13 @@ function App({ user, data }) {
             {done.length > 0 && done.length < l.items.length && (
               <p>
                 {t(
-                  "Unchecked items stay on the list.",
+                  "Unchecked items stay on the list. ",
                   "बाकी सामान सूची में रहेगा।",
-                )}
+                )}{" "}
+                {l.items
+                  .filter((i) => !i.done)
+                  .map((i) => i.name)
+                  .join(", ")}
               </p>
             )}
             <label>
@@ -1530,6 +1619,15 @@ function App({ user, data }) {
           )}
           {report.online != null ? (
             <p>
+              {report.estimated && (
+                <small>
+                  {t(
+                    "Estimated online total · Check delivery fees",
+                    "अनुमानित ऑनलाइन कुल · शुल्क जाँचें",
+                  )}
+                  <br />
+                </small>
+              )}
               {report.retailer} · {money(report.online)}
               <br />
               {report.online >= report.paid
@@ -1583,8 +1681,8 @@ function App({ user, data }) {
         <Sheet title={t("Price alerts", "मूल्य अलर्ट")} close={close}>
           <p>
             {t(
-              "Alerts check prices you record when you save a comparison. Automatic retailer monitoring is not connected.",
-              "सहेजी हुई तुलना पर अलर्ट मिलता है। अपने आप कीमत जाँचना उपलब्ध नहीं है।",
+              "Daily checks send your first three target products to SerpApi while CartZippi is open on this device. Up to 3 searches per day count toward the shared free limit. Confirm the pack and fees.",
+              "इस डिवाइस पर ऐप खुला होने पर पहली तीन कीमतें SerpApi से जाँचें। रोज़ अधिकतम 3 खोज साझा सीमा से कटेंगी। पैक और शुल्क जाँचें।",
             )}
           </p>
           <form
@@ -1616,6 +1714,68 @@ function App({ user, data }) {
             >
               {t("Enable notifications", "सूचनाएँ चालू करें")}
             </button>
+          )}
+          {import.meta.env.VITE_SHOPPING_ENDPOINT && (
+            <>
+              <button
+                className="secondary wide"
+                aria-pressed={monitor.enabled}
+                onClick={monitor.toggle}
+              >
+                {monitor.enabled
+                  ? t("Stop daily checks", "रोज़ जाँच बंद करें")
+                  : t("Enable daily checks", "रोज़ जाँच चालू करें")}
+              </button>
+              {monitor.enabled && (
+                <p>
+                  {t(
+                    "Checks run once per 24 hours while visible. Approved accounts only.",
+                    "खुले ऐप में हर 24 घंटे में एक जाँच। केवल स्वीकृत खाते।",
+                  )}
+                </p>
+              )}
+              {monitor.checks.failed && (
+                <p>{t("Check unavailable", "जाँच उपलब्ध नहीं")}</p>
+              )}
+              {alerts.slice(0, 3).map((w) => {
+                const check = monitor.checks[w.name];
+                if (!check) return null;
+                if (check.error)
+                  return (
+                    <p key={w.name}>
+                      {t(
+                        "Check unavailable for this account or quota.",
+                        "खाता या सीमा के कारण जाँच उपलब्ध नहीं।",
+                      )}
+                    </p>
+                  );
+                if (check.target !== w.target) return null;
+                return (
+                  <section key={w.name} className="summary">
+                    <strong>{w.name}</strong> ·{" "}
+                    {new Date(check.checked).toLocaleString("en-IN")}
+                    {check.offer ? (
+                      <a
+                        className="cz-result"
+                        target="_blank"
+                        rel="noreferrer"
+                        href={check.offer.url}
+                      >
+                        {check.offer.source} · {money(check.offer.price)} ↗{" "}
+                        {check.offer.title}
+                      </a>
+                    ) : (
+                      <p>
+                        {t(
+                          "No candidate within target",
+                          "लक्ष्य के भीतर कीमत नहीं मिली",
+                        )}
+                      </p>
+                    )}
+                  </section>
+                );
+              })}
+            </>
           )}
           {d.watch.map((w) => (
             <div className="line" key={w.name}>
@@ -1681,12 +1841,14 @@ function Compare({ user, draft, t, l, close, toast, watch, pin, d, commit }) {
   const [values, setValues] = state(
     Object.fromEntries(
       draft.offers
-        .filter((o) => o.pin === pin && !o.listing)
+        .filter((o) => o.pin === pin && !o.listing && !staleOffer(o))
         .map((o) => [o.shop, o.price / 100]),
     ),
   );
   const [fees, setFees] = state(
-    Object.fromEntries(activeShops.map((s) => [s.name, s.fee / 100])),
+    Object.fromEntries(
+      activeShops.map((s) => [s.name, s.feeKnown || s.fee ? s.fee / 100 : ""]),
+    ),
   );
   const [submitted, submitQuery] = state(draft.name);
   const [source, setSource] = state(null);
@@ -1723,7 +1885,7 @@ function Compare({ user, draft, t, l, close, toast, watch, pin, d, commit }) {
       pin,
     }));
   const [confirmed, setConfirmed] = state(() =>
-    draft.offers.filter((o) => o.pin === pin && o.listing),
+    draft.offers.filter((o) => o.pin === pin && o.listing && !staleOffer(o)),
   );
   const [pack, setPack] = state([draft.name, draft.unit, +draft.amount]);
   const samePack = pack[0] === name && pack[1] === unit && pack[2] === +size;
@@ -1739,6 +1901,17 @@ function Compare({ user, draft, t, l, close, toast, watch, pin, d, commit }) {
           s.toLowerCase() === r.source.toLowerCase().replace(/\.(in|com)$/, ""),
       )?.[0] || r.source;
     const others = chosen.filter((o) => o.shop !== shop);
+    const quoted = /^₹\s*(\d+(?:\.\d{1,2})?)\s+(?:delivery|shipping)$/i.exec(
+      r.delivery?.trim() || "",
+    );
+    if (
+      !selected(r) &&
+      quoted &&
+      Number(quoted[1]) < 100000 &&
+      (fees[shop] == null || fees[shop] === "")
+    ) {
+      setFees({ ...fees, [shop]: quoted[1] });
+    }
     setPack([name, unit, +size]);
     setConfirmed(
       selected(r)
@@ -1758,7 +1931,18 @@ function Compare({ user, draft, t, l, close, toast, watch, pin, d, commit }) {
   }
   const manual = stores
     .filter(([shop]) => values[shop] != null && values[shop] !== "")
-    .map(([shop]) => ({ shop, pin, price: paise(values[shop]), at: stamp() }));
+    .map(([shop]) => {
+      const price = paise(values[shop]);
+      const original = draft.offers.find(
+        (o) =>
+          !o.listing &&
+          o.shop === shop &&
+          o.pin === pin &&
+          o.price === price &&
+          !staleOffer(o),
+      );
+      return { shop, pin, price, at: original?.at || stamp() };
+    });
   const offers = [
     ...chosen,
     ...[...automatic, ...manual].filter(
@@ -1787,10 +1971,16 @@ function Compare({ user, draft, t, l, close, toast, watch, pin, d, commit }) {
           const shops = activeShops.map((s) => ({
             ...s,
             fee: paise(fees[s.name] || 0),
+            feeKnown: fees[s.name] != null && fees[s.name] !== "",
           }));
           for (const { shop } of offers)
             if (!shops.some((s) => s.name === shop))
-              shops.push({ name: shop, fee: paise(fees[shop] || 0), min: 0 });
+              shops.push({
+                name: shop,
+                feeKnown: fees[shop] != null && fees[shop] !== "",
+                fee: paise(fees[shop] || 0),
+                min: 0,
+              });
           commit(
             {
               ...draft,
@@ -1946,6 +2136,13 @@ function Compare({ user, draft, t, l, close, toast, watch, pin, d, commit }) {
             </b>{" "}
             <small>
               {o.title} · {new Date(o.at).toLocaleDateString("en-IN")}
+              {fees[o.shop] !== "" && fees[o.shop] != null && (
+                <>
+                  {" "}
+                  · {t("Delivery estimate", "डिलीवरी अनुमान")}{" "}
+                  {money(paise(fees[o.shop]))}
+                </>
+              )}
             </small>
             <button
               type="button"
@@ -2025,7 +2222,7 @@ function Compare({ user, draft, t, l, close, toast, watch, pin, d, commit }) {
             </p>
           </>
         )}
-        {!matches.length && (
+        {!matches.length && !chosen.length && (
           <p>
             {t(
               "No verified basket prices for this pack yet.",
@@ -2115,7 +2312,17 @@ function Compare({ user, draft, t, l, close, toast, watch, pin, d, commit }) {
               </label>
             ))}
         </details>
-        {offers.length > entries.length && (
+        {[...offers, ...draft.offers.filter((o) => o.pin === pin)].some((o) =>
+          staleOffer(o),
+        ) && (
+          <p>
+            {t(
+              "Expired prices excluded. Choose a current listing.",
+              "पुरानी कीमतें शामिल नहीं हैं। नई कीमत चुनें।",
+            )}
+          </p>
+        )}
+        {offers.filter((o) => !staleOffer(o)).length > entries.length && (
           <p>
             {t(
               "Offers below a store minimum are excluded from this single-product comparison.",
@@ -2125,6 +2332,12 @@ function Compare({ user, draft, t, l, close, toast, watch, pin, d, commit }) {
         )}
         {best && (
           <section className="summary">
+            {(fees[best.shop] == null || fees[best.shop] === "") && (
+              <small>
+                {t("Estimate before delivery", "डिलीवरी से पहले अनुमान")}
+                <br />
+              </small>
+            )}
             {best.shop} · {money(best.total)}{" "}
             {size > 0 &&
               qty > 0 &&

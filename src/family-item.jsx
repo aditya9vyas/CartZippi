@@ -131,6 +131,15 @@ export function FamilyItem({
               ))}
             </select>
           </label>
+          <button
+            className="link"
+            aria-pressed={i.staple === true}
+            onClick={() => change({ staple: i.staple !== true })}
+          >
+            {i.staple === true
+              ? t("Remove from shared pantry", "साझा पैंट्री से हटाएँ")
+              : t("Keep in shared pantry", "साझा पैंट्री में रखें")}
+          </button>
           <form
             onSubmit={(e) => {
               e.preventDefault();

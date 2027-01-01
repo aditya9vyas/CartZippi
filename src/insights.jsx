@@ -51,7 +51,7 @@ export function Spending({ trips, t }) {
       </div>
       <p>
         {t(
-          "Net savings compare the bill with the lowest complete single-store online basket you entered. Trips compared",
+          "Net savings use the complete online estimate recorded at checkout, including split orders when available. Trips compared",
           "बचत की तुलना आपके दर्ज किए गए सबसे सस्ते पूरे ऑनलाइन कार्ट से होती है। तुलना की गई खरीदारी",
         )}{" "}
         · {stats.compared}

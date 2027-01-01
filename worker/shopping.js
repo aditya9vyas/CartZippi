@@ -21,6 +21,8 @@ export function listings(data) {
     );
     if (url)
       rows.push({
+        delivery:
+          typeof row.delivery === "string" ? row.delivery.slice(0, 140) : "",
         title: title.slice(0, 200),
         source: source.slice(0, 80),
         price: Math.round(amount * 100),

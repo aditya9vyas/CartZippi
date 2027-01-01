@@ -6,7 +6,13 @@ const server = await createServer({
   server: { host: "127.0.0.1", port: 5198, strictPort: true },
 });
 await server.listen();
-const browser = await chromium.launch({ channel: "chrome" });
+const browser = await chromium.launch({
+  channel: "chrome",
+  args: [
+    "--use-fake-device-for-media-stream",
+    "--use-fake-ui-for-media-stream",
+  ],
+});
 const errors = [];
 const button = (p, name) =>
   p.getByRole("button", { name, exact: true }).first();
@@ -46,15 +52,44 @@ try {
   await button(b, "Join").click();
   await b.getByRole("button", { name: /Family tea/ }).click();
   await a.getByText(/1 \/ 1 collected/).waitFor();
+  for (const p of [a, b]) await p.getByText(/Family updates ·/).click();
+  await b
+    .getByLabel("Family message")
+    .fill("Tea picture https://example.org/tea");
+  await b.locator(".family-updates input[type=file]").setInputFiles({
+    name: "tea.png",
+    mimeType: "image/png",
+    buffer: await b.screenshot(),
+  });
+  await b.getByText("Discard attachment").waitFor();
+  await button(b, "Share update").click();
+  await a.getByRole("link", { name: /example.org/ }).waitFor();
+  await a.getByAltText("Shared photo").waitFor();
+  await button(a, "Voice · 8s").click();
+  await button(a, "Stop recording").waitFor();
+  await a.waitForTimeout(700);
+  await button(a, "Stop recording").click();
+  await a.locator(".family-updates audio").waitFor();
+  await button(a, "Share update").click();
+  await b.locator(".family-updates audio").waitFor();
+  await button(a, "Delete my update").click();
+  await b.locator(".family-updates audio").waitFor({ state: "detached" });
   await b.getByLabel("Family nickname").fill("Papa");
   await button(b, "Save name").click();
   await button(a, "Details").click();
+  await button(a, "Keep in shared pantry").click();
+  await b.getByText("Shared pantry · 1").waitFor();
+  await b.getByText("Shared pantry · 1").click();
+  await button(b, "Family tea · Buy again").click();
+  await b.getByText("Shared pantry · 1").click();
+  await a.getByText(/0 \/ 1 collected/).waitFor();
   const option = a.getByRole("option", { name: /Papa/ });
   await option.waitFor({ state: "attached" });
   await a
     .getByLabel("Assign item")
     .selectOption(await option.getAttribute("value"));
   await b.getByText(/Assigned to.*Papa/).waitFor();
+  await button(b, "Add my assignments to my list").waitFor();
   await button(b, "Details").click();
   await b.getByLabel("Suggest a replacement").fill("Darjeeling tea");
   await button(b, "Save details").click();
@@ -72,7 +107,7 @@ try {
   await b.getByText("Personal account").waitFor();
   await button(b, "Family").click();
   await b.getByRole("button", { name: /Coffee/ }).waitFor();
-  await a.getByRole("button", { name: /Remove / }).click();
+  await a.getByRole("button", { name: /Remove Papa/ }).click();
   await b.getByText(/no longer available/).waitFor();
   assert.equal(await b.getByRole("button", { name: /Family tea/ }).count(), 0);
   await button(a, "Account").click();

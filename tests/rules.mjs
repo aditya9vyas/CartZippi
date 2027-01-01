@@ -12,6 +12,8 @@ import {
   arrayRemove,
   writeBatch,
   Timestamp,
+  serverTimestamp,
+  deleteField,
 } from "firebase/firestore";
 import fs from "node:fs";
 const env = await initializeTestEnvironment({
@@ -68,7 +70,19 @@ try {
   await assertSucceeds(updateDoc(g(b), { items: [{ name: "milk" }] }));
   await assertFails(updateDoc(g(b), { owner: "b" }));
   await assertFails(updateDoc(g(b), { members: arrayUnion("c") }));
-  await updateDoc(g(a), { members: arrayRemove("b") });
+  const message = { text: "Buy tea", media: "", at: serverTimestamp() };
+  await assertFails(updateDoc(g(c), { "updates.c": message }));
+  await assertFails(updateDoc(g(b), { "updates.a": message }));
+  await assertFails(
+    updateDoc(g(b), { "updates.b": { ...message, media: "X".repeat(52001) } }),
+  );
+  await assertSucceeds(updateDoc(g(b), { "updates.b": message }));
+  await assertFails(updateDoc(g(a), { "updates.b": deleteField() }));
+  await assertFails(updateDoc(g(a), { members: arrayRemove("b") }));
+  await updateDoc(g(a), {
+    members: arrayRemove("b"),
+    "updates.b": deleteField(),
+  });
   await assertFails(getDoc(g(b)));
   await assertFails(updateDoc(g(b), { items: [] }));
   console.log("Privacy, invite, membership and revocation checks passed");

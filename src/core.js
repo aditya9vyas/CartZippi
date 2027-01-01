@@ -54,8 +54,12 @@ export function migrate(data) {
 export function delivery(list, pin) {
   return list.byPin?.[pin || "none"] || [];
 }
+export const staleOffer = (o, now = Date.now()) =>
+  !!o.at &&
+  (!Number.isFinite(Date.parse(o.at)) || now - Date.parse(o.at) > 86400000);
 export function eligibleOffers(offers, shops, qty) {
   return offers
+    .filter((o) => !staleOffer(o))
     .map((o) => {
       const shop = shops.find((s) => s.name === o.shop);
       const subtotal = o.price * qty;
@@ -70,8 +74,14 @@ export function eligibleOffers(offers, shops, qty) {
 }
 export function baskets(items, shops, pin) {
   const rows = shops.map((s) => {
+    let stale = 0;
     const prices = items.map((i) => {
-      const p = i.offers.find((o) => o.shop === s.name && o.pin === pin)?.price;
+      const offer = i.offers.find((o) => o.shop === s.name && o.pin === pin);
+      if (offer && staleOffer(offer)) {
+        stale++;
+        return null;
+      }
+      const p = offer?.price;
       return p == null ? null : p * i.qty;
     });
     const subtotal = prices.reduce((a, p) => a + (p ?? 0), 0);
@@ -79,6 +89,7 @@ export function baskets(items, shops, pin) {
     return {
       ...s,
       prices,
+      stale,
       missing,
       subtotal,
       total:
@@ -87,11 +98,37 @@ export function baskets(items, shops, pin) {
   });
   const result = { rows, best: null, limited: false };
   if (!items.length) return result;
-  // Select whole lines. Each store charges one fee and must meet its own minimum.
-  // Enumerate subsets first so the time limit never prevents checking single-store orders.
+  // Always consider all complete shops, even beyond 32 stores.
+  for (const s of rows)
+    if (s.total != null && (!result.best || s.total < result.best.total))
+      result.best = { total: s.total, assignment: items.map(() => s.name) };
+  if (items.length === 1) return result;
+  const useful = rows.filter(
+    (s) => s.missing < items.length && s.subtotal >= s.min,
+  );
+  const wins = new Set();
+  for (let i = 0; i < items.length; i++) {
+    let winner = null;
+    for (const row of useful)
+      if (
+        row.prices[i] != null &&
+        (!winner || row.prices[i] < winner.prices[i])
+      )
+        winner = row;
+    if (!winner) return result;
+    wins.add(winner);
+  }
+  const candidates = [...new Set([...wins, ...useful])].slice(0, 10);
+  result.limited = useful.length > candidates.length;
   let remaining = 60000;
-  for (let mask = 1; mask < 1 << rows.length; mask++) {
-    const selected = rows.filter((_, i) => mask & (1 << i));
+  for (let mask = 0; mask < 1 << candidates.length; mask++) {
+    const selected =
+      mask === 0 ? [...wins] : candidates.filter((_, i) => mask & (1 << i));
+    if (selected.length < 2) continue;
+    if (remaining <= 0) {
+      result.limited = true;
+      break;
+    }
     if (
       selected.length > items.length ||
       selected.some((s) => s.subtotal < s.min)

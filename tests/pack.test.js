@@ -33,3 +33,22 @@ test("pack matches rank before cheaper small packs", () => {
     [2, 3, 1, 0],
   );
 });
+test("alerts skip unrelated bargains", async () => {
+  const { targetCandidate } = await import("../src/pack.js");
+  assert.equal(
+    targetCandidate(
+      "Amul Ghee 1L",
+      { title: "Ghee 1L", price: 100, match: "same" },
+      300,
+    ),
+    false,
+  );
+  assert.equal(
+    targetCandidate(
+      "Amul Ghee 1L",
+      { title: "Amul Pure Ghee 1 litre", price: 100, match: "same" },
+      300,
+    ),
+    true,
+  );
+});

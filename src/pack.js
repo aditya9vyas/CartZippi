@@ -58,3 +58,20 @@ export function rankOffers(rows, query, size, unit) {
     .map((row) => ({ ...row, match: packMatch(query, row.title, size, unit) }))
     .sort((a, b) => order[a.match] - order[b.match] || a.price - b.price);
 }
+export function targetCandidate(query, row, target) {
+  const words = (s) =>
+    s
+      .toLowerCase()
+      .match(/[\p{L}\p{M}]+/gu)
+      ?.filter(
+        (w) => !["g", "gm", "kg", "l", "ml", "ltr", "pack", "of"].includes(w),
+      ) || [];
+  const tokens = words(query);
+  const title = new Set(words(row.title));
+  return (
+    row.price <= target &&
+    row.match !== "different" &&
+    tokens.length > 0 &&
+    tokens.every((w) => title.has(w))
+  );
+}

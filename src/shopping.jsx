@@ -1,4 +1,4 @@
-import { rankOffers } from "./pack";
+import { rankOffers, targetCandidate } from "./pack";
 import React, { useState, useEffect } from "react";
 import { money } from "./core";
 const endpoint = import.meta.env.VITE_SHOPPING_ENDPOINT;
@@ -108,6 +108,11 @@ export function Shopping({ query, user, t, select, selected, size, unit }) {
               {r.source} · {money(r.price)} ↗
             </strong>
             <span>{r.title}</span>
+            {r.delivery && (
+              <small>
+                {r.delivery} · {t("Check PIN at checkout", "चेकआउट पर पिन जाँचें")}
+              </small>
+            )}
           </a>
           <small className={"pack-status " + r.match}>
             {r.match === "same"
@@ -132,4 +137,117 @@ export function Shopping({ query, user, t, select, selected, size, unit }) {
       ))}
     </section>
   );
+}
+
+// Opt in per account and device. Local storage contains timestamps only.
+export function usePriceChecks(user, watch) {
+  const prefix = "cz-alerts-" + user.uid;
+  const [enabled, enable] = useState(
+    () => localStorage.getItem(prefix) === "on",
+  );
+  const [checks, setChecks] = useState({});
+  const key = JSON.stringify(watch.filter((w) => w.target != null).slice(0, 3));
+  useEffect(() => {
+    if (!enabled || !endpoint?.startsWith("https://")) return;
+    const ctrl = new AbortController();
+    let running = false;
+    const tick = async () => {
+      if (
+        running ||
+        !navigator.onLine ||
+        document.hidden ||
+        ctrl.signal.aborted
+      )
+        return;
+      running = true;
+      try {
+        const now = Date.now();
+        const history = JSON.parse(
+          localStorage.getItem(prefix + "-times") || "[]",
+        ).filter((t) => now - t < 86400000);
+        const alerts = JSON.parse(key);
+        if (
+          !alerts.length ||
+          history.length >= 3 ||
+          now - history.at(-1) < 86400000
+        )
+          return;
+        const token = await user.getIdToken();
+        for (const { name, target } of alerts) {
+          if (ctrl.signal.aborted || document.hidden || history.length >= 3)
+            return;
+          history.push(Date.now());
+          localStorage.setItem(prefix + "-times", JSON.stringify(history));
+          const res = await fetch(endpoint, {
+            method: "POST",
+            redirect: "error",
+            referrerPolicy: "no-referrer",
+            signal: ctrl.signal,
+            headers: {
+              Authorization: "Bearer " + token,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ q: name }),
+          });
+          if (ctrl.signal.aborted) return;
+          if (!res.ok) {
+            setChecks((old) => ({ ...old, [name]: { error: true } }));
+            break;
+          }
+          const data = await res.json();
+          if (ctrl.signal.aborted) return;
+          const rows = rankOffers(data.rows, name, 1, "item").filter(
+            (r) => r.match !== "different",
+          );
+          const offer = rows.find((r) => targetCandidate(name, r, target));
+          setChecks((old) => ({
+            ...old,
+            [name]: { checked: data.checked, offer, target },
+          }));
+          if (
+            offer &&
+            window.Notification?.permission === "granted" &&
+            navigator.serviceWorker?.controller
+          ) {
+            const reg = await navigator.serviceWorker.getRegistration();
+            if (!ctrl.signal.aborted)
+              await reg
+                ?.showNotification("CartZippi", {
+                  body:
+                    document.documentElement.lang === "hi"
+                      ? "संभावित ऑफ़र मिला। पैक जाँचें।"
+                      : "Possible price match. Check the pack in CartZippi.",
+                  tag: "cartzippi-target",
+                })
+                .catch(() => {});
+          }
+        }
+      } catch {
+        if (!ctrl.signal.aborted)
+          setChecks((old) => ({ ...old, failed: true }));
+      } finally {
+        running = false;
+      }
+    };
+    const delay = setTimeout(tick, 500),
+      timer = setInterval(tick, 3600000);
+    document.addEventListener("visibilitychange", tick);
+    window.addEventListener("online", tick);
+    return () => {
+      ctrl.abort();
+      clearTimeout(delay);
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+      window.removeEventListener("online", tick);
+    };
+  }, [key, enabled, user]);
+  return {
+    enabled,
+    checks,
+    toggle: () => {
+      localStorage.setItem(prefix, enabled ? "off" : "on");
+      enable(!enabled);
+      setChecks({});
+    },
+  };
 }

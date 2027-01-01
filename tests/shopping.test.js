@@ -59,6 +59,7 @@ test("unapproved users never spend quota", async (t) => {
 test("India shopping request excludes personal fields and filters results", async (t) => {
   const row = {
     title: "Tea",
+    delivery: "Free delivery over ₹500",
     price: "₹100",
     extracted_price: 100,
     source: "Test",
@@ -84,6 +85,7 @@ test("India shopping request excludes personal fields and filters results", asyn
   const data = await res.json();
   assert.equal(data.rows.length, 1);
   assert.equal(data.rows[0].price, 10000);
+  assert.equal(data.rows[0].delivery, "Free delivery over ₹500");
 });
 test("quota errors are not zero prices", async (t) => {
   t.mock.method(globalThis, "fetch", async (url) =>

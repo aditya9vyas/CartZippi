@@ -1,3 +1,4 @@
+import { FamilyUpdate } from "./family-update";
 import { FamilyItem } from "./family-item";
 import React, { useState, useEffect } from "react";
 import { initializeApp } from "firebase/app";
@@ -20,6 +21,8 @@ import {
 } from "firebase/auth";
 import {
   getFirestore,
+  serverTimestamp,
+  deleteField,
   connectFirestoreEmulator,
   arrayUnion,
   FieldPath,
@@ -234,7 +237,10 @@ export function Account({ user, t, saving, syncError, retry }) {
                       );
                       return;
                     }
-                    batch.update(ref, { members: arrayRemove(user.uid) });
+                    batch.update(ref, {
+                      members: arrayRemove(user.uid),
+                      ["updates." + user.uid]: deleteField(),
+                    });
                   }
                 }
                 batch.delete(link);
@@ -654,6 +660,20 @@ export function Family({ user, l, t, toast, open, importList }) {
         ) : (
           <>
             <h3>{data.name}</h3>
+            <FamilyUpdate
+              key={room}
+              t={t}
+              uid={user.uid}
+              display={display}
+              data={data}
+              publish={(value) =>
+                updateDoc(
+                  group(room),
+                  new FieldPath("updates", user.uid),
+                  value ? { ...value, at: serverTimestamp() } : deleteField(),
+                )
+              }
+            />
             <form
               className="line member-form"
               onSubmit={async (e) => {
@@ -710,6 +730,60 @@ export function Family({ user, l, t, toast, open, importList }) {
               {t("Add new items from ", "नया सामान जोड़ें — ")}
               {l.name}
             </button>
+            <details className="family-updates">
+              <summary>
+                {t("Shared pantry", "साझा पैंट्री")} ·{" "}
+                {data.items.filter((i) => i.staple === true).length}
+              </summary>
+              <p>
+                {t(
+                  "Mark staples in Details. Tap a collected staple to request it again.",
+                  "विवरण में ज़रूरी चीज़ें चुनें। खरीदी चीज़ दोबारा मँगाने के लिए चुनें।",
+                )}
+              </p>
+              {data.items
+                .filter((i) => i.staple === true)
+                .map((i) => (
+                  <button
+                    className="link wide"
+                    key={i.id}
+                    disabled={!i.done}
+                    onClick={() =>
+                      modify((items) =>
+                        items.map((x) =>
+                          x.id === i.id ? { ...x, done: false } : x,
+                        ),
+                      ).catch(issue)
+                    }
+                  >
+                    {i.name} ·{" "}
+                    {i.done
+                      ? t("Buy again", "फिर से खरीदें")
+                      : t("On list", "सूची में")}
+                  </button>
+                ))}
+            </details>
+            {data.items.some((i) => !i.done && i.assignee === user.uid) && (
+              <button
+                className="secondary wide"
+                onClick={() =>
+                  importList(
+                    {
+                      ...data,
+                      items: data.items.filter(
+                        (i) => !i.done && i.assignee === user.uid,
+                      ),
+                    },
+                    true,
+                  )
+                }
+              >
+                {t(
+                  "Add my assignments to my list",
+                  "मेरे ज़िम्मे का सामान अपनी सूची में जोड़ें",
+                )}
+              </button>
+            )}
             {data.items.map((i) => (
               <FamilyItem
                 key={i.id}
@@ -827,6 +901,7 @@ export function Family({ user, l, t, toast, open, importList }) {
                       onClick={() =>
                         updateDoc(group(room), {
                           members: arrayRemove(m),
+                          ["updates." + m]: deleteField(),
                         }).catch(issue)
                       }
                     >
@@ -839,7 +914,10 @@ export function Family({ user, l, t, toast, open, importList }) {
                 className="danger wide"
                 onClick={async () => {
                   const batch = writeBatch(db);
-                  batch.update(group(room), { members: arrayRemove(user.uid) });
+                  batch.update(group(room), {
+                    members: arrayRemove(user.uid),
+                    ["updates." + user.uid]: deleteField(),
+                  });
                   batch.delete(doc(db, "links", user.uid));
                   await batch.commit().catch(issue);
                 }}
