@@ -1681,7 +1681,7 @@ function Compare({ user, draft, t, l, close, toast, watch, pin, d, commit }) {
   const [values, setValues] = state(
     Object.fromEntries(
       draft.offers
-        .filter((o) => o.pin === pin)
+        .filter((o) => o.pin === pin && !o.listing)
         .map((o) => [o.shop, o.price / 100]),
     ),
   );
@@ -1721,10 +1721,49 @@ function Compare({ user, draft, t, l, close, toast, watch, pin, d, commit }) {
       at: new Date(at).toISOString(),
       pin,
     }));
+  const [confirmed, setConfirmed] = state(() =>
+    draft.offers.filter((o) => o.pin === pin && o.listing),
+  );
+  const [pack, setPack] = state([draft.name, draft.unit, +draft.amount]);
+  const samePack = pack[0] === name && pack[1] === unit && pack[2] === +size;
+  const chosen = samePack ? confirmed : [];
+  const selected = (r) =>
+    chosen.some(
+      (o) => o.listing === r.url && o.price === r.price && o.title === r.title,
+    );
+  function select(r, checked) {
+    const shop =
+      stores.find(
+        ([s]) =>
+          s.toLowerCase() === r.source.toLowerCase().replace(/\.(in|com)$/, ""),
+      )?.[0] || r.source;
+    const others = chosen.filter((o) => o.shop !== shop);
+    setPack([name, unit, +size]);
+    setConfirmed(
+      selected(r)
+        ? others
+        : [
+            ...others,
+            {
+              shop,
+              pin,
+              price: r.price,
+              at: new Date(checked).toISOString(),
+              listing: r.url,
+              title: r.title,
+            },
+          ],
+    );
+  }
   const manual = stores
     .filter(([shop]) => values[shop] != null && values[shop] !== "")
     .map(([shop]) => ({ shop, pin, price: paise(values[shop]), at: stamp() }));
-  const offers = [...automatic, ...manual];
+  const offers = [
+    ...chosen,
+    ...[...automatic, ...manual].filter(
+      (o) => !chosen.some((c) => c.shop === o.shop),
+    ),
+  ];
   const entries = eligibleOffers(
     offers,
     offers.map((o) => ({
@@ -1868,11 +1907,32 @@ function Compare({ user, draft, t, l, close, toast, watch, pin, d, commit }) {
         )}
         {name === draft.name || name === source?.title ? (
           <Shopping
+            select={select}
+            selected={selected}
             user={user}
             t={t}
             query={/^\d{8,14}$/.test(name) && status !== "missing" ? "" : name}
           />
         ) : null}
+        {chosen.map((o) => (
+          <div key={o.shop}>
+            <b>
+              {o.shop} · {money(o.price)}
+            </b>{" "}
+            <small>
+              {o.title} · {new Date(o.at).toLocaleDateString("en-IN")}
+            </small>
+            <button
+              type="button"
+              className="link"
+              onClick={() =>
+                setConfirmed(chosen.filter((c) => c.shop !== o.shop))
+              }
+            >
+              {t("Remove offer", "कीमत हटाएँ")}
+            </button>
+          </div>
+        ))}
         {prices(name, "item", 1).length > 0 && (
           <>
             <h3>
@@ -2015,16 +2075,20 @@ function Compare({ user, draft, t, l, close, toast, watch, pin, d, commit }) {
               />
             </div>
           ))}
-          {automatic.map((o) => (
-            <label key={o.shop}>
-              {o.shop} · {t("Delivery ₹", "डिलीवरी ₹")}
-              <input
-                {...rupee}
-                value={fees[o.shop] ?? ""}
-                onChange={(e) => setFees({ ...fees, [o.shop]: e.target.value })}
-              />
-            </label>
-          ))}
+          {offers
+            .filter((o) => !stores.some(([s]) => s === o.shop))
+            .map((o) => (
+              <label key={o.shop}>
+                {o.shop} · {t("Delivery ₹", "डिलीवरी ₹")}
+                <input
+                  {...rupee}
+                  value={fees[o.shop] ?? ""}
+                  onChange={(e) =>
+                    setFees({ ...fees, [o.shop]: e.target.value })
+                  }
+                />
+              </label>
+            ))}
         </details>
         {offers.length > entries.length && (
           <p>

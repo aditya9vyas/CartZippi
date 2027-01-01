@@ -45,6 +45,24 @@ export async function reserve(db, now = Date.now()) {
     .run();
   return result.meta.changes === 1;
 }
+export function allowed(account, env) {
+  if (!account?.localId || account.disabled) return false;
+  if (
+    env.ALLOWED_UIDS?.split(",")
+      .map((id) => id.trim())
+      .includes(account.localId)
+  )
+    return true;
+  if (!account.email || account.emailVerified !== true) return false;
+  return (
+    env.ALLOWED_EMAILS === "verified-users" ||
+    (env.ALLOWED_EMAILS || "")
+      .toLowerCase()
+      .split(",")
+      .map((x) => x.trim())
+      .includes(account.email.toLowerCase())
+  );
+}
 export default {
   async fetch(req, env) {
     if (req.headers.get("Origin") !== origin)
@@ -63,7 +81,11 @@ export default {
       .get("Authorization")
       ?.match(/^Bearer (\S+)$/)?.[1];
     if (!token) return reply(401);
-    if (!env.SERPAPI_KEY || !env.FIREBASE_API_KEY || !env.ALLOWED_UIDS)
+    if (
+      !env.SERPAPI_KEY ||
+      !env.FIREBASE_API_KEY ||
+      (!env.ALLOWED_UIDS && !env.ALLOWED_EMAILS)
+    )
       return reply(503);
     const body = await req.json().catch(() => null);
     const query = typeof body?.q === "string" ? body.q.trim() : "";
@@ -81,14 +103,8 @@ export default {
         },
       );
       if (!auth.ok) return reply(401);
-      const uid = (await auth.json()).users?.[0]?.localId;
-      if (
-        !uid ||
-        !env.ALLOWED_UIDS.split(",")
-          .map((x) => x.trim())
-          .includes(uid)
-      )
-        return reply(403);
+      const account = (await auth.json()).users?.[0];
+      if (!allowed(account, env)) return reply(403);
       if (!env.QUOTA) return reply(503);
       if (!(await reserve(env.QUOTA))) return reply(429);
       const params = new URLSearchParams({

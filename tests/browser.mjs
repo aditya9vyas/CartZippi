@@ -57,6 +57,12 @@ try {
     if (pilot) await p.getByText("Sample retailer · ₹1 ↗").waitFor();
     await p.getByPlaceholder("₹", { exact: true }).fill("12");
     await p.getByText(/Save online ₹2 /).waitFor();
+    if (pilot) {
+      await btn("Same pack · Use price").click();
+      await p.getByText(/Save online ₹11 /).waitFor();
+      await btn("Included · Remove").click();
+      await p.getByText(/Save online ₹2 /).waitFor();
+    }
     await btn("Pack of 5").click();
     await p.getByText("Topperskit · Blue ↗").waitFor();
     assert.equal(

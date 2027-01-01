@@ -1254,3 +1254,14 @@ dialog summary {
   cursor: pointer;
   padding: 12px 0;
 }
+.shopping-row {
+  padding-bottom: 12px;
+  border-bottom: 1px solid #e4dffa;
+  overflow-wrap: anywhere;
+}
+.shopping-row .cz-result {
+  margin-bottom: 2px;
+}
+.shopping-row button[aria-pressed="true"] {
+  color: #08724b;
+}

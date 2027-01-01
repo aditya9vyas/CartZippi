@@ -12,7 +12,7 @@ export function ShoppingNotice({ t }) {
     </small>
   ) : null;
 }
-export function Shopping({ query, user, t }) {
+export function Shopping({ query, user, t, select, selected }) {
   const [result, set] = useState(null);
   useEffect(() => {
     if (!endpoint?.startsWith("https://") || !query) return;
@@ -62,6 +62,15 @@ export function Shopping({ query, user, t }) {
         {t("Searching Google Shopping India…", "Google Shopping पर खोज रहे हैं…")}
       </p>
     );
+  if (result.status === 403)
+    return (
+      <p role="status">
+        {t(
+          "Live search requires an approved account. Store links are available below.",
+          "लाइव खोज के लिए स्वीकृत खाता चाहिए। नीचे दुकान के लिंक हैं।",
+        )}
+      </p>
+    );
   if (result.status !== 200)
     return (
       <p role="status">
@@ -82,24 +91,37 @@ export function Shopping({ query, user, t }) {
       </h3>
       <p>
         {t(
-          "Possible matches via SerpApi. Check pack size, PIN, fees and stock. Excluded from basket totals.",
-          "SerpApi के संभावित परिणाम। पैक, पिन, शुल्क और स्टॉक जाँचें। कुल में शामिल नहीं।",
+          "Possible matches via SerpApi. Check pack size, PIN, fees and stock. Confirm matching packs to include them in totals.",
+          "SerpApi के संभावित परिणाम। पैक, पिन, शुल्क और स्टॉक जाँचें। सही पैक की पुष्टि करके कुल में जोड़ें।",
         )}
       </p>
-      {result.rows.map((r, i) => (
-        <a
-          className="cz-result"
-          key={i}
-          href={r.url}
-          target="_blank"
-          rel="noreferrer"
-        >
-          <strong>
-            {r.source} · {money(r.price)} ↗
-          </strong>
-          <span>{r.title}</span>
-        </a>
-      ))}
+      {[...result.rows]
+        .sort((a, b) => a.price - b.price)
+        .map((r, i) => (
+          <div key={i} className="shopping-row">
+            <a
+              className="cz-result"
+              href={r.url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <strong>
+                {r.source} · {money(r.price)} ↗
+              </strong>
+              <span>{r.title}</span>
+            </a>
+            <button
+              type="button"
+              className="link"
+              aria-pressed={selected(r)}
+              onClick={() => select(r, result.checked)}
+            >
+              {selected(r)
+                ? t("Included · Remove", "शामिल · हटाएँ")
+                : t("Same pack · Use price", "एक ही पैक · कीमत चुनें")}
+            </button>
+          </div>
+        ))}
     </section>
   );
 }

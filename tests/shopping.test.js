@@ -93,3 +93,18 @@ test("quota errors are not zero prices", async (t) => {
   );
   assert.equal((await worker.fetch(request(), env)).status, 429);
 });
+test("only approved verified emails can spend quota without a UID grant", async () => {
+  const { allowed } = await import("../worker/shopping.js");
+  const user = {
+    localId: "sample",
+    email: "pilot@example.com",
+    emailVerified: true,
+  };
+  const rule = { ALLOWED_EMAILS: "Pilot@example.com" };
+  assert.equal(allowed(user, rule), true);
+  assert.equal(allowed({ ...user, emailVerified: false }, rule), false);
+  assert.equal(allowed({ ...user, disabled: true }, rule), false);
+  assert.equal(allowed({ ...user, email: "another@example.com" }, rule), false);
+  assert.equal(allowed(user, {}), false);
+  assert.equal(allowed(user, { ALLOWED_EMAILS: "verified-users" }), true);
+});
