@@ -33,7 +33,13 @@ try {
   await assertFails(
     getDoc(doc(env.unauthenticatedContext().firestore(), "private", "a")),
   );
-  await setDoc(g(a), { name: "one", owner: "a", members: ["a"], items: [] });
+  await setDoc(g(a), {
+    name: "one",
+    createdAt: serverTimestamp(),
+    owner: "a",
+    members: ["a"],
+    items: [],
+  });
   await assertFails(getDoc(g(b)));
   await assertFails(updateDoc(g(b), { members: arrayUnion("b") }));
   await setDoc(inv(a), {
@@ -70,6 +76,27 @@ try {
   await assertSucceeds(updateDoc(g(b), { items: [{ name: "milk" }] }));
   await assertFails(updateDoc(g(b), { owner: "b" }));
   await assertFails(updateDoc(g(b), { members: arrayUnion("c") }));
+  const dm = (db) => doc(db, "groups", "one", "outbox", "a", "to", "b");
+  const privateNote = { body: "private", at: serverTimestamp() };
+  await assertSucceeds(getDoc(dm(a)));
+  await assertSucceeds(setDoc(dm(a), privateNote));
+  await assertSucceeds(getDoc(dm(b)));
+  await assertFails(setDoc(dm(b), privateNote));
+  const token2 = crypto.randomUUID();
+  const ref = (db) => doc(db, "invites", token2);
+  await setDoc(ref(a), {
+    room: "one",
+    owner: "a",
+    expires: Timestamp.fromMillis(Date.now() + 60000),
+  });
+  const extra = writeBatch(c);
+  extra.update(g(c), { invite: token2, members: arrayUnion("c") });
+  extra.delete(ref(c));
+  await extra.commit();
+  await assertFails(getDoc(dm(c)));
+  await updateDoc(g(a), { members: arrayRemove("c") });
+  await assertFails(getDoc(dm(c)));
+  await assertFails(setDoc(dm(a), { ...privateNote, body: "x".repeat(30001) }));
   const message = { text: "Buy tea", media: "", at: serverTimestamp() };
   await assertFails(updateDoc(g(c), { "updates.c": message }));
   await assertFails(updateDoc(g(b), { "updates.a": message }));
@@ -84,6 +111,8 @@ try {
     "updates.b": deleteField(),
   });
   await assertFails(getDoc(g(b)));
+  await assertFails(getDoc(dm(b)));
+  await assertFails(getDoc(dm(a)));
   await assertFails(updateDoc(g(b), { items: [] }));
   console.log("Privacy, invite, membership and revocation checks passed");
 } finally {

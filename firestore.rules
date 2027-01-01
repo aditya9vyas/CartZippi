@@ -14,11 +14,31 @@ service cloud.firestore {
      me() in getAfter(/databases/$(database)/documents/groups/$(resource.data.room)).data.members);
   }
   match /groups/{room} {
+   match /outbox/{sender}/to/{recipient} {
+    function family(){return get(/databases/$(database)/documents/groups/$(room)).data;}
+    function pair(){
+     return signed() && sender!=recipient && (me()==sender || me()==recipient)
+       && family().members.hasAll([sender,recipient]);
+    }
+    allow get: if pair() && (resource==null || resource.data.at>=family().get('createdAt',timestamp.date(2020,1,1)));
+    allow create,update: if pair() && me()==sender
+      && request.resource.data.keys().hasOnly(['body','at'])
+      && request.resource.data.body is string && request.resource.data.body.size()<=30000
+      && request.resource.data.at==request.time;
+    function cleanup(){
+      let path=/databases/$(database)/documents/groups/$(room);
+      return (family().owner==me() || me()==recipient)
+       && family().members.hasAll([sender,recipient])
+       && (!existsAfter(path)||!getAfter(path).data.members.hasAll([sender,recipient]));
+    }
+    allow delete: if signed() && (me()==sender || cleanup());
+   }
    function member(){return signed() && me() in resource.data.members;}
    function join(){
     let key=request.resource.data.invite;
     let path=/databases/$(database)/documents/invites/$(key);
     return signed() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members','invite'])
+      && request.resource.data.members.size()<=12
       && request.resource.data.members==resource.data.members.concat([me()])
       && get(path).data.room==room && get(path).data.expires>request.time && !existsAfter(path);
    }
@@ -47,7 +67,7 @@ service cloud.firestore {
      && !next.keys().hasAny(resource.data.members.removeAll(request.resource.data.members));
    }
    allow get: if member();
-   allow create: if signed() && request.resource.data.owner==me() && request.resource.data.members==[me()] && !('updates' in request.resource.data)
+   allow create: if signed() && request.resource.data.owner==me() && request.resource.data.createdAt==request.time && request.resource.data.members==[me()] && !('updates' in request.resource.data)
       && request.resource.data.items is list && request.resource.data.name is string;
    allow update: if (member() && (
      (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['items']) && request.resource.data.items is list && request.resource.data.items.size()<=300)

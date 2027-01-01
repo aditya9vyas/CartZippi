@@ -13,13 +13,23 @@ export function ShoppingNotice({ t }) {
     </small>
   ) : null;
 }
-export function Shopping({ query, user, t, select, selected, size, unit }) {
+export function Shopping({
+  searchPin = "",
+  query,
+  user,
+  t,
+  select,
+  selected,
+  size,
+  unit,
+}) {
   const [result, set] = useState(null);
   useEffect(() => {
     if (!endpoint?.startsWith("https://") || !query) return;
     if (!bySession.has(user)) bySession.set(user, new Map());
     const cache = bySession.get(user);
-    const key = query.trim().replace(/\s+/g, " ").toLowerCase();
+    const key =
+      searchPin + "|" + query.trim().replace(/\s+/g, " ").toLowerCase();
     const saved = cache.get(key);
     if (saved && Date.now() - saved.time < 900000) {
       set({ ...saved.data, query, status: 200 });
@@ -35,7 +45,10 @@ export function Shopping({ query, user, t, select, selected, size, unit }) {
             Authorization: "Bearer " + token,
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({ q: query }),
+          body: JSON.stringify({
+            q: query,
+            ...(searchPin ? { searchPin } : {}),
+          }),
           signal: ctrl.signal,
           referrerPolicy: "no-referrer",
           redirect: "error",
@@ -55,7 +68,7 @@ export function Shopping({ query, user, t, select, selected, size, unit }) {
       clearTimeout(timer);
       ctrl.abort();
     };
-  }, [query, user]);
+  }, [query, user, searchPin]);
   if (!endpoint?.startsWith("https://") || !query) return null;
   if (result?.query !== query)
     return (
@@ -90,6 +103,16 @@ export function Shopping({ query, user, t, select, selected, size, unit }) {
       <h3>
         Google Shopping · {new Date(result.checked).toLocaleTimeString("en-IN")}
       </h3>
+      <small>
+        {result.searchPin
+          ? t("Search area · ", "खोज क्षेत्र · ") + result.searchPin
+          : searchPin
+            ? t(
+                "PIN unavailable · India-wide results",
+                "पिन नहीं मिला · भारत के परिणाम",
+              )
+            : t("India-wide results", "भारत के परिणाम")}
+      </small>
       <p>
         {t(
           "Possible matches via SerpApi. Check pack size, PIN, fees and stock. Confirm matching packs to include them in totals.",

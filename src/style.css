@@ -1307,3 +1307,24 @@ dialog summary {
 .family-updates .line {
   flex-wrap: wrap;
 }
+.thread {
+  max-height: 340px;
+  overflow: auto;
+}
+.family-updates button[aria-pressed="true"] {
+  color: #167151;
+}
+.pin-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 12px 0;
+  font-size: 14px;
+}
+.pin-consent input {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin: 0;
+  accent-color: #6733dc;
+}

@@ -1,3 +1,4 @@
+import { handlePush, checkTargets } from "./push.js";
 // Private pilot. Deploy separately from Firebase Hosting.
 const origin = "https://cartzippi-aditya9vyas.web.app";
 export function listings(data) {
@@ -65,7 +66,59 @@ export function allowed(account, env) {
       .includes(account.email.toLowerCase())
   );
 }
+export async function findPin(pin) {
+  if (typeof pin !== "string" || !/^([1-9]\d{5})$/.test(pin)) return "";
+  try {
+    const response = await fetch(
+      "https://serpapi.com/locations.json?q=" +
+        encodeURIComponent(pin + ", India") +
+        "&limit=4",
+      { signal: AbortSignal.timeout(3500) },
+    );
+    if (!response.ok) return "";
+    const row = (await response.json()).find(
+      (r) =>
+        r.name === pin &&
+        r.country_code === "IN" &&
+        r.target_type === "Postal Code" &&
+        r.canonical_name?.startsWith(pin + ",") &&
+        r.canonical_name.endsWith(",India"),
+    );
+    return row?.canonical_name || "";
+  } catch {
+    return "";
+  }
+}
+async function search(env, query, searchPin) {
+  if (!env.QUOTA) return { status: 503 };
+  if (!(await reserve(env.QUOTA))) return { status: 429 };
+  const params = new URLSearchParams({
+    engine: "google_shopping",
+    q: query,
+    google_domain: "google.co.in",
+    gl: "in",
+    hl: "en",
+    api_key: env.SERPAPI_KEY,
+  });
+  const location = await findPin(searchPin);
+  if (location) params.set("location", location);
+  const response = await fetch("https://serpapi.com/search.json?" + params, {
+    signal: AbortSignal.timeout(13000),
+  });
+  if (!response.ok) return { status: response.status === 429 ? 429 : 502 };
+  const data = await response.json();
+  if (data.error) return { status: 502 };
+  return {
+    status: 200,
+    rows: listings(data),
+    checked: Date.now(),
+    searchPin: location ? searchPin : "",
+  };
+}
 export default {
+  async scheduled(event, env) {
+    await checkTargets(env, (q) => search(env, q));
+  },
   async fetch(req, env) {
     if (req.headers.get("Origin") !== origin)
       return new Response(null, { status: 403 });
@@ -91,7 +144,10 @@ export default {
       return reply(503);
     const body = await req.json().catch(() => null);
     const query = typeof body?.q === "string" ? body.q.trim() : "";
-    if (!query || query.length > 140 || /https?:\/\//i.test(query))
+    if (
+      !body?.action &&
+      (!query || query.length > 140 || /https?:\/\//i.test(query))
+    )
       return reply(400);
     try {
       const auth = await fetch(
@@ -106,25 +162,19 @@ export default {
       );
       if (!auth.ok) return reply(401);
       const account = (await auth.json()).users?.[0];
+      if (!account?.localId || account.disabled) return reply(403);
+      if (body?.action)
+        return await handlePush(
+          env,
+          account.localId,
+          token,
+          body,
+          allowed(account, env),
+          reply,
+        );
       if (!allowed(account, env)) return reply(403);
-      if (!env.QUOTA) return reply(503);
-      if (!(await reserve(env.QUOTA))) return reply(429);
-      const params = new URLSearchParams({
-        engine: "google_shopping",
-        q: query,
-        google_domain: "google.co.in",
-        gl: "in",
-        hl: "en",
-        api_key: env.SERPAPI_KEY,
-      });
-      const response = await fetch(
-        "https://serpapi.com/search.json?" + params,
-        { signal: AbortSignal.timeout(13000) },
-      );
-      if (!response.ok) return reply(response.status === 429 ? 429 : 502);
-      const data = await response.json();
-      if (data.error) return reply(502);
-      return reply(200, { rows: listings(data), checked: Date.now() });
+      const { status, ...data } = await search(env, query, body.searchPin);
+      return reply(status, data);
     } catch {
       return reply(502);
     }

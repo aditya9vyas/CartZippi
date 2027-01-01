@@ -17,6 +17,7 @@ export default defineConfig({
         })),
       },
       workbox: {
+        importScripts: ["/push-events.js"],
         globIgnores: ["ocr/**"],
         globPatterns: ["**/*.{js,html,css,svg,woff2,webp,png}"],
         navigateFallback: null,

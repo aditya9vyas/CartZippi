@@ -13,7 +13,9 @@ try {
   p.on("pageerror", (e) => console.log(e.message));
   await p.goto("http://127.0.0.1:4173");
   await p.getByRole("button", { name: "New account" }).click();
-  await p.getByLabel("Email").fill(crypto.randomUUID() + "@example.com");
+  await p
+    .getByLabel("Email", { exact: true })
+    .fill(crypto.randomUUID() + "@example.com");
   await p.getByLabel("Password").fill(crypto.randomUUID());
   await p.getByRole("button", { name: "Create account" }).click();
   await p.getByText("Personal account").waitFor();

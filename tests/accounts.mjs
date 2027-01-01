@@ -137,7 +137,9 @@ try {
   await click(b, "Save name");
   await a.getByRole("button", { name: /Remove Papa/ }).waitFor();
   await a.getByRole("button", { name: "Details" }).last().click();
-  const option = a.getByRole("option", { name: /Papa/ });
+  const option = a
+    .getByLabel("Assign item")
+    .getByRole("option", { name: /Papa/ });
   await a
     .getByLabel("Assign item")
     .selectOption(await option.getAttribute("value"));
@@ -155,7 +157,7 @@ try {
   console.log("Shared list, real-time updates and removal passed");
   assert.deepEqual(errors, []);
 } catch (e) {
-  console.log(errors);
+  console.log(e.message, errors);
   for (const c of browser.contexts())
     console.log((await c.pages()[0].locator("body").innerText()).slice(-330));
   throw e;

@@ -1,3 +1,6 @@
+import { BackgroundAlerts, stopPush } from "./notifications";
+import { clearOffline } from "./offline";
+import { OfflineList } from "./offline-list";
 import { Shopping, ShoppingNotice, usePriceChecks } from "./shopping";
 import { identify, prices, resolveCode } from "./catalog";
 import snapshot from "./prices.json";
@@ -179,6 +182,24 @@ function App({ user, data }) {
     activeShops = delivery(l, pin),
     t = (a, b) => (d.hi ? b : a),
     close = () => open("");
+  effect(() => {
+    const navigate = (destination) => {
+      if (destination === "family") {
+        change("family");
+        open("");
+      } else if (destination === "alerts") open("alerts");
+    };
+    const url = new URL(location.href);
+    if (url.searchParams.has("open")) {
+      navigate(url.searchParams.get("open"));
+      url.searchParams.delete("open");
+      history.replaceState(null, "", url);
+    }
+    const listen = (e) => navigate(e.data?.cartzippiOpen);
+    navigator.serviceWorker?.addEventListener("message", listen);
+    return () =>
+      navigator.serviceWorker?.removeEventListener("message", listen);
+  }, []);
   function go(p) {
     change(p);
     close();
@@ -1128,6 +1149,28 @@ function App({ user, data }) {
       {modal === "account" && (
         <Sheet title={t("Account & privacy", "खाता और गोपनीयता")} close={close}>
           <Account {...{ user, t, saving, syncError }} retry={() => sync(d)} />
+          <OfflineList
+            t={t}
+            user={user}
+            list={l}
+            restore={(data) => {
+              patch({
+                lists: [
+                  ...d.lists,
+                  {
+                    ...blank(data.name + " · " + t("Offline", "ऑफ़लाइन")),
+                    items: data.items.map((x) => ({
+                      ...item(x.name),
+                      qty: x.qty,
+                      done: x.done,
+                    })),
+                  },
+                ],
+              });
+              index(d.lists.length);
+              go("lists");
+            }}
+          />
           {user && saving && <p role="status">{t("Saving…", "सहेज रहे हैं…")}</p>}
           {local().lists.some((v) => v.items.length > 0) && (
             <details>
@@ -1199,7 +1242,7 @@ function App({ user, data }) {
           </button>
           <button
             className="danger wide"
-            onClick={() => {
+            onClick={async () => {
               if (
                 confirm(
                   t(
@@ -1208,6 +1251,17 @@ function App({ user, data }) {
                   ),
                 )
               ) {
+                try {
+                  await stopPush(user);
+                  await clearOffline(user.email);
+                } catch {
+                  return toast(
+                    t(
+                      "Could not clear alerts or offline data. Please retry online.",
+                      "डेटा नहीं मिटा। ऑनलाइन फिर प्रयास करें।",
+                    ),
+                  );
+                }
                 patch(initial());
                 index(0);
                 go("home");
@@ -1224,7 +1278,14 @@ function App({ user, data }) {
             onSubmit={(e) => {
               e.preventDefault();
               const p = e.target.elements.pin.value;
-              patch({ pin: p, places: [...new Set([p, ...d.places])] });
+              const pins = (d.searchPins || []).filter((x) => x !== p);
+              patch({
+                pin: p,
+                places: [...new Set([p, ...d.places])],
+                searchPins: e.target.elements.usePin.checked
+                  ? [p, ...pins]
+                  : pins,
+              });
               close();
             }}
           >
@@ -1251,6 +1312,17 @@ function App({ user, data }) {
                 "अनुमानित पिन के लिए लोकेशन BigDataCloud को भेजी जाती है। केवल चुना पिन सहेजा जाएगा।",
               )}
             </p>
+            <label className="pin-consent">
+              <input
+                name="usePin"
+                type="checkbox"
+                defaultChecked={!!pin && d.searchPins?.includes(pin)}
+              />
+              {t(
+                "Send this PIN to SerpApi for local shopping searches. Stock and delivery still need confirmation.",
+                "स्थानीय खोज के लिए पिन SerpApi को भेजें। स्टॉक और डिलीवरी जाँचें।",
+              )}
+            </label>
             <button className="primary wide">{t("Save PIN", "पिन सहेजें")}</button>
           </form>
           {d.places.map((p) => (
@@ -1268,6 +1340,7 @@ function App({ user, data }) {
                 onClick={() =>
                   patch({
                     places: d.places.filter((x) => x !== p),
+                    searchPins: (d.searchPins || []).filter((x) => x !== p),
                     pin: p === pin ? "" : pin,
                   })
                 }
@@ -1705,6 +1778,7 @@ function App({ user, data }) {
               {t("Set alert", "अलर्ट बनाएँ")}
             </button>
           </form>
+          <BackgroundAlerts {...{ user, alerts, t, monitor }} />
           {window.Notification && (
             <button
               className="link"
@@ -2102,6 +2176,8 @@ function Compare({ user, draft, t, l, close, toast, watch, pin, d, commit }) {
         )}
         {name === submitted || name === source?.title ? (
           <Shopping
+            key={pin}
+            searchPin={d.searchPins?.includes(pin) ? pin : ""}
             size={size}
             unit={unit}
             select={select}

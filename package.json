@@ -10,10 +10,11 @@
     "prebuild": "node prepare.js",
     "predev": "node prepare.js",
     "test:family": "firebase emulators:exec --project demo-cartzippi --only auth,firestore \"node tests/rules.mjs && node tests/accounts.mjs && node tests/family.mjs\"",
-    "test:app": "node prepare.js && firebase emulators:exec --project demo-cartzippi --only auth,firestore \"node tests/rules.mjs && node tests/accounts.mjs && node tests/family.mjs && node tests/browser.mjs && node tests/scans.mjs\"",
+    "test:app": "node prepare.js && VITE_SHOPPING_ENDPOINT=https://test.invalid/prices firebase emulators:exec --project demo-cartzippi --only auth,firestore \"node tests/rules.mjs && node tests/accounts.mjs && node tests/family.mjs && node tests/browser.mjs && node tests/scans.mjs && node tests/private-list.mjs\"",
     "prices": "node refresh-prices.js"
   },
   "dependencies": {
+    "@block65/webcrypto-web-push": "2.0.0",
     "@zxing/browser": "^0.2.1",
     "@zxing/library": "^0.23.0",
     "firebase": "^13.5.1",

@@ -1,3 +1,6 @@
+import { stopPush } from "./notifications";
+import { clearOffline } from "./offline";
+import { Direct } from "./direct";
 import { FamilyUpdate } from "./family-update";
 import { FamilyItem } from "./family-item";
 import React, { useState, useEffect } from "react";
@@ -54,6 +57,17 @@ if (testing) {
   connectFirestoreEmulator(db, "127.0.0.1", 8080);
 }
 const ready = auth && setPersistence(auth, browserSessionPersistence);
+function clearThreads(batch, room, members, leaving) {
+  for (const sender of members)
+    for (const peer of members) {
+      if (
+        sender === peer ||
+        (leaving && sender !== leaving && peer !== leaving)
+      )
+        continue;
+      batch.delete(doc(db, "groups", room, "outbox", sender, "to", peer));
+    }
+}
 const profile = (u) => doc(db, "private", u.uid);
 // Each login has its own queue. Reject stale edits instead of overwriting another device.
 const sessions = new WeakMap();
@@ -237,16 +251,19 @@ export function Account({ user, t, saving, syncError, retry }) {
                       );
                       return;
                     }
+                    clearThreads(batch, room, snap.data().members, user.uid);
                     batch.update(ref, {
                       members: arrayRemove(user.uid),
                       ["updates." + user.uid]: deleteField(),
                     });
                   }
                 }
+                await stopPush(user);
                 batch.delete(link);
                 batch.delete(profile(user));
                 await batch.commit();
                 await deleteUser(user);
+                await clearOffline(user.email);
               });
             }}
           >
@@ -503,6 +520,7 @@ export function Family({ user, l, t, toast, open, importList }) {
     const batch = writeBatch(db);
     batch.set(group(k), {
       owner: user.uid,
+      createdAt: serverTimestamp(),
       members: [user.uid],
       name: l.name,
       items: payload,
@@ -660,6 +678,14 @@ export function Family({ user, l, t, toast, open, importList }) {
         ) : (
           <>
             <h3>{data.name}</h3>
+            <Direct
+              user={user}
+              key={"direct" + room}
+              {...{ db, room, t, display, importList }}
+              uid={user.uid}
+              members={data.members}
+              list={l}
+            />
             <FamilyUpdate
               key={room}
               t={t}
@@ -830,9 +856,12 @@ export function Family({ user, l, t, toast, open, importList }) {
               <>
                 <button
                   className="primary wide"
+                  disabled={data.members.length >= 12}
                   onClick={() => invite().catch(issue)}
                 >
-                  {t("Invite member", "सदस्य आमंत्रित करें")}
+                  {data.members.length >= 12
+                    ? t("Family full (12 members)", "परिवार पूरा है (12 सदस्य)")
+                    : t("Invite member", "सदस्य आमंत्रित करें")}
                 </button>
                 {code && (
                   <div className="summary">
@@ -878,13 +907,14 @@ export function Family({ user, l, t, toast, open, importList }) {
                     if (
                       !confirm(
                         t(
-                          "End sharing and remove this live list for everyone?",
-                          "सभी के लिए लाइव सूची हटाएँ?",
+                          "End sharing and delete this family list and its private threads for everyone?",
+                          "सभी के लिए सूची और निजी संदेश हटाएँ?",
                         ),
                       )
                     )
                       return;
                     const batch = writeBatch(db);
+                    clearThreads(batch, room, data.members);
                     batch.delete(group(room));
                     batch.delete(doc(db, "links", user.uid));
                     await batch.commit().catch(issue);
@@ -898,12 +928,24 @@ export function Family({ user, l, t, toast, open, importList }) {
                     <button
                       key={m}
                       className="danger wide"
-                      onClick={() =>
-                        updateDoc(group(room), {
+                      onClick={() => {
+                        if (
+                          !confirm(
+                            t(
+                              "Remove this member and delete their private threads in this group?",
+                              "इस सदस्य और उससे जुड़े निजी संदेशों को हटाएँ?",
+                            ),
+                          )
+                        )
+                          return;
+                        const batch = writeBatch(db);
+                        clearThreads(batch, room, data.members, m);
+                        batch.update(group(room), {
                           members: arrayRemove(m),
                           ["updates." + m]: deleteField(),
-                        }).catch(issue)
-                      }
+                        });
+                        batch.commit().catch(issue);
+                      }}
                     >
                       {t("Remove", "हटाएँ")} {display(m)}
                     </button>
@@ -914,6 +956,16 @@ export function Family({ user, l, t, toast, open, importList }) {
                 className="danger wide"
                 onClick={async () => {
                   const batch = writeBatch(db);
+                  if (
+                    !confirm(
+                      t(
+                        "Leave and delete your private threads in this group?",
+                        "समूह छोड़ें और अपने निजी संदेश हटाएँ?",
+                      ),
+                    )
+                  )
+                    return;
+                  clearThreads(batch, room, data.members, user.uid);
                   batch.update(group(room), {
                     members: arrayRemove(user.uid),
                     ["updates." + user.uid]: deleteField(),
@@ -922,7 +974,7 @@ export function Family({ user, l, t, toast, open, importList }) {
                   await batch.commit().catch(issue);
                 }}
               >
-                Leave
+                {t("Leave", "छोड़ें")}
               </button>
             )}
           </>

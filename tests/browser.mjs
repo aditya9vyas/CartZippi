@@ -1,5 +1,5 @@
 import snapshot from "../src/prices.json" with { type: "json" };
-import { chromium } from "@playwright/test";
+import { chromium, firefox, webkit } from "@playwright/test";
 import { createServer } from "vite";
 import assert from "node:assert/strict";
 const server = await createServer({
@@ -7,7 +7,13 @@ const server = await createServer({
   server: { host: "127.0.0.1", port: 4173, strictPort: true },
 });
 await server.listen();
-const b = await chromium.launch({ channel: "chrome" });
+const engine = process.env.CZ_ENGINE;
+const b =
+  engine === "webkit"
+    ? await webkit.launch()
+    : engine === "firefox"
+      ? await firefox.launch()
+      : await chromium.launch({ channel: "chrome" });
 try {
   for (const width of [1366, 390, 320]) {
     const p = await b.newPage({ viewport: { width, height: 900 } });
@@ -21,6 +27,7 @@ try {
         route.fulfill({
           json: {
             checked: Date.now(),
+            searchPin: route.request().postDataJSON().searchPin,
             rows: [
               {
                 title: "Hauser XO Pack of 10",
@@ -40,7 +47,9 @@ try {
       );
     await p.goto("http://127.0.0.1:4173");
     await p.getByRole("button", { name: "New account" }).click();
-    await p.getByLabel("Email").fill(crypto.randomUUID() + "@example.com");
+    await p
+      .getByLabel("Email", { exact: true })
+      .fill(crypto.randomUUID() + "@example.com");
     await p.getByLabel("Password").fill(crypto.randomUUID());
     await p.getByRole("button", { name: "Create account" }).click();
     await p.getByText("Personal account").waitFor();
@@ -57,11 +66,15 @@ try {
     await fits();
     await btn("Set PIN").click();
     await p.locator("#pin").fill("452010");
+    await p.locator("input[name=usePin]").check();
     await btn("Save PIN").click();
     await p.getByLabel("Search product").fill("8901765126122");
     await btn("Compare").click();
     await p.getByText("900cart · Blue ↗").waitFor();
-    if (pilot) await p.getByText("Sample retailer · ₹1 ↗").waitFor();
+    if (pilot) {
+      await p.getByText("Sample retailer · ₹1 ↗").waitFor();
+      await p.getByText("Search area · 452010").waitFor();
+    }
     await p.getByPlaceholder("₹", { exact: true }).fill("12");
     if (Date.now() - snapshot.at <= 86400000)
       await p.getByText(/Save online ₹2 /).waitFor();

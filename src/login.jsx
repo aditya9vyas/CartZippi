@@ -1,3 +1,4 @@
+import { OfflineList } from "./offline-list";
 import React, { useState, useEffect } from "react";
 import { Account, connect } from "./cloud";
 import { Languages, LockKeyhole } from "lucide-react";
@@ -76,6 +77,7 @@ export function LoginGate({ children }) {
                 </p>
               )}
               <Account user={null} t={t} />
+              <OfflineList t={t} />
             </>
           )}
           <small>

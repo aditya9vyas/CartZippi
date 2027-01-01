@@ -110,3 +110,21 @@ test("only approved verified emails can spend quota without a UID grant", async 
   assert.equal(allowed(user, {}), false);
   assert.equal(allowed(user, { ALLOWED_EMAILS: "verified-users" }), true);
 });
+test("local shopping uses only exact Indian postal matches", async (t) => {
+  const { findPin } = await import("../worker/shopping.js");
+  const mock = t.mock.method(globalThis, "fetch", async () =>
+    Response.json([
+      {
+        name: "452010",
+        country_code: "IN",
+        target_type: "Postal Code",
+        canonical_name: "452010,Madhya Pradesh,India",
+      },
+    ]),
+  );
+  assert.equal(await findPin(undefined), "");
+  assert.equal(await findPin("000000"), "");
+  assert.equal(mock.mock.calls.length, 0);
+  assert.equal(await findPin("452011"), "");
+  assert.equal(await findPin("452010"), "452010,Madhya Pradesh,India");
+});

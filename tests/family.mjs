@@ -31,7 +31,7 @@ async function member(label) {
 
   await button(p, "New account").click();
   await p
-    .getByLabel("Email")
+    .getByLabel("Email", { exact: true })
     .fill(label + crypto.randomUUID() + "@example.com");
   await p.getByLabel("Password").fill(crypto.randomUUID());
   await button(p, "Create account").click();
@@ -76,6 +76,17 @@ try {
   await b.locator(".family-updates audio").waitFor({ state: "detached" });
   await b.getByLabel("Family nickname").fill("Papa");
   await button(b, "Save name").click();
+  for (const p of [a, b]) {
+    await p.getByText("Private messages", { exact: true }).click();
+    await p.getByLabel("Private recipient").selectOption({ index: 1 });
+  }
+  await a
+    .getByLabel("Private message", { exact: true })
+    .fill("Bring two boxes");
+  await a.getByRole("button", { name: /Attach names and quantities/ }).click();
+  await a.getByRole("button", { name: /Send to Papa/ }).click();
+  await b.getByText("Bring two boxes").waitFor();
+  await button(b, "Merge into my list").waitFor();
   await button(a, "Details").click();
   await button(a, "Keep in shared pantry").click();
   await b.getByText("Shared pantry · 1").waitFor();
@@ -83,7 +94,9 @@ try {
   await button(b, "Family tea · Buy again").click();
   await b.getByText("Shared pantry · 1").click();
   await a.getByText(/0 \/ 1 collected/).waitFor();
-  const option = a.getByRole("option", { name: /Papa/ });
+  const option = a
+    .getByLabel("Assign item")
+    .getByRole("option", { name: /Papa/ });
   await option.waitFor({ state: "attached" });
   await a
     .getByLabel("Assign item")
@@ -107,6 +120,7 @@ try {
   await b.getByText("Personal account").waitFor();
   await button(b, "Family").click();
   await b.getByRole("button", { name: /Coffee/ }).waitFor();
+  a.once("dialog", (d) => d.accept());
   await a.getByRole("button", { name: /Remove Papa/ }).click();
   await b.getByText(/no longer available/).waitFor();
   assert.equal(await b.getByRole("button", { name: /Family tea/ }).count(), 0);
