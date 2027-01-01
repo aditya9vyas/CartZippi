@@ -1085,6 +1085,7 @@ function App({ user, data }) {
           <button onClick={() => open("account")}>
             {t("Privacy & settings", "गोपनीयता और सेटिंग्स")}
           </button>
+          <a href="https://echoqueue-desk.aditya9vyassuas.workers.dev/issue/cartzippi" target="_blank" rel="noopener noreferrer" style={{color:"inherit"}}>Report an issue</a>
         </footer>
       </main>
       <nav className="mobile">{nav}</nav>

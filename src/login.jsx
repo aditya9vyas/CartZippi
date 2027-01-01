@@ -87,6 +87,7 @@ export function LoginGate({ children }) {
               "आपकी सूचियाँ साझा करने तक निजी रहती हैं।",
             )}
           </small>
+          <a href="https://echoqueue-desk.aditya9vyassuas.workers.dev/issue/cartzippi" target="_blank" rel="noopener noreferrer" style={{color:"inherit",fontSize:"14px"}}>{t("Report an issue","समस्या की रिपोर्ट करें")}</a>
         </section>
       </div>
     </main>
