@@ -145,3 +145,6 @@ This section supersedes the corresponding limitations above. Android distributio
 ## Amazon and Flipkart search update
 - Published Worker 1e1da470 and verified Hosting bundle index-D-KasQgI.js. Interactive searches keep up to four extra results per retailer past the first ten, then request Google organic product results for each missing retailer. Only structured single INR amounts on matching product domains qualify. Indexed prices may be stale. No direct merchant feed or guarantee of a matching variant. Up to three quota slots per interactive search, unchanged shared cap. Scheduled checks still use one Shopping request.
 - 27 unit tests and three Chrome widths passed. Live 452010 checks returned four Amazon listings for a ghee query but no usable Flipkart amount. The iPhone 16 128GB Black query returned both retailers. Both test accounts deleted and temporary grants disabled.
+
+## Public portfolio repository
+GitHub visibility is public. Secret scanning and push protection enabled. Keep server secrets in Cloudflare Worker secrets. Treat all VITE_ values as public browser configuration. Use placeholders only in examples and review staged files before pushing.

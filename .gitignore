@@ -11,3 +11,19 @@ public/ocr
 
 .dev.vars*
 .wrangler/
+
+# Local production credentials and private signing material
+.secrets/
+secrets/
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*firebase-adminsdk*.json
+*service-account*.json
+*serviceAccount*.json
+application_default_credentials.json
+credentials.json
+.wrangler.env*
