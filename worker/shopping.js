@@ -1,3 +1,4 @@
+import { stores, merchant, indexedOffers } from "./retailers.js";
 import { handlePush, checkTargets } from "./push.js";
 // Private pilot. Deploy separately from Firebase Hosting.
 const origin = "https://cartzippi-aditya9vyas.web.app";
@@ -30,7 +31,14 @@ export function listings(data) {
         url,
       });
   }
-  return rows.slice(0, 10);
+  const selected = rows.slice(0, 10);
+  for (const store of stores) {
+    const extra = rows.filter(
+      (row) => merchant(row.source) === store && !selected.includes(row),
+    );
+    selected.push(...extra.slice(0, 4));
+  }
+  return selected;
 }
 // One shared rolling limit across all allowed users and worker instances.
 // Store only timestamps. Reserve before contacting the provider, even on failure.
@@ -89,7 +97,7 @@ export async function findPin(pin) {
     return "";
   }
 }
-async function search(env, query, searchPin) {
+async function search(env, query, searchPin, interactive = false) {
   if (!env.QUOTA) return { status: 503 };
   if (!(await reserve(env.QUOTA))) return { status: 429 };
   const params = new URLSearchParams({
@@ -104,13 +112,47 @@ async function search(env, query, searchPin) {
   if (location) params.set("location", location);
   const response = await fetch("https://serpapi.com/search.json?" + params, {
     signal: AbortSignal.timeout(13000),
-  });
-  if (!response.ok) return { status: response.status === 429 ? 429 : 502 };
-  const data = await response.json();
-  if (data.error) return { status: 502 };
+  }).catch(() => new Response(null, { status: 502 }));
+  if (response.status === 429) return { status: 429 };
+  const data = response.ok ? await response.json() : {};
+  const rows = listings(data);
+  const missing = stores.filter(
+    (store) => !rows.some((row) => merchant(row.source) === store),
+  );
+  const checks = {};
+  if (interactive) {
+    const results = await Promise.allSettled(
+      missing.map(async (store) => {
+        if (!(await reserve(env.QUOTA))) return "quota";
+        const scoped = new URLSearchParams(params);
+        scoped.set("engine", "google");
+        scoped.set(
+          "q",
+          (store === "Amazon" ? "site:amazon.in" : "site:flipkart.com") +
+            " " +
+            query,
+        );
+        const res = await fetch("https://serpapi.com/search.json?" + scoped, {
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!res.ok) return res.status === 429 ? "quota" : "unavailable";
+        const payload = await res.json();
+        if (payload.error && !Array.isArray(payload.organic_results))
+          return "unavailable";
+        const offers = indexedOffers(payload, store);
+        rows.push(...offers);
+        return offers.length ? "indexed" : "empty";
+      }),
+    );
+    results.forEach((r, i) => {
+      checks[missing[i]] = r.status === "fulfilled" ? r.value : "unavailable";
+    });
+  }
+  if (!rows.length && (!response.ok || data.error)) return { status: 502 };
   return {
     status: 200,
-    rows: listings(data),
+    rows,
+    checks,
     checked: Date.now(),
     searchPin: location ? searchPin : "",
   };
@@ -173,7 +215,12 @@ export default {
           reply,
         );
       if (!allowed(account, env)) return reply(403);
-      const { status, ...data } = await search(env, query, body.searchPin);
+      const { status, ...data } = await search(
+        env,
+        query,
+        body.searchPin,
+        true,
+      );
       return reply(status, data);
     } catch {
       return reply(502);

@@ -70,6 +70,8 @@ test("India shopping request excludes personal fields and filters results", asyn
       return Response.json({ users: [{ localId: "owner" }] });
     const p = new URL(url).searchParams;
     assert.equal(p.get("gl"), "in");
+    if (p.get("engine") === "google")
+      return Response.json({ organic_results: [] });
     assert.equal(p.get("q"), "Tea 500g");
     assert.doesNotMatch(url, /123456|ignored|token/);
     return Response.json({
@@ -127,4 +129,65 @@ test("local shopping uses only exact Indian postal matches", async (t) => {
   assert.equal(mock.mock.calls.length, 0);
   assert.equal(await findPin("452011"), "");
   assert.equal(await findPin("452010"), "452010,Madhya Pradesh,India");
+});
+
+test("retains Amazon past ten and checks only missing Flipkart", async (t) => {
+  const queries = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    if (url.startsWith("https://identitytoolkit."))
+      return Response.json({ users: [{ localId: "owner" }] });
+    const p = new URL(url).searchParams;
+    queries.push(p.get("q"));
+    if (p.get("engine") === "google_shopping")
+      return Response.json({
+        shopping_results: Array.from({ length: 11 }, (_, i) => ({
+          title: "Tea",
+          source: i === 10 ? "Amazon.in" : "Other",
+          price: "₹20",
+          extracted_price: 20,
+          link: "https://example.org/" + i,
+        })),
+      });
+    const product = {
+      title: "Tea 500g",
+      link: "https://www.flipkart.com/tea/p/itm123",
+      rich_snippet: { bottom: { extensions: ["₹1,299.50", "In stock"] } },
+    };
+    return Response.json({
+      organic_results: [
+        product,
+        { ...product, link: "https://flipkart.com.fake.org/tea/p/itm345" },
+        { ...product, link: product.link + "4", extensions: ["Out of stock"] },
+      ],
+    });
+  });
+  const data = await (await worker.fetch(request(), env)).json();
+  assert.deepEqual(queries, ["Tea 500g", "site:flipkart.com Tea 500g"]);
+  assert.equal(data.rows.length, 12);
+  assert.equal(data.rows[10].source, "Amazon.in");
+  assert.equal(data.rows[11].price, 129950);
+});
+test("only Amazon product pages with an unambiguous INR amount qualify", async () => {
+  const { indexedOffers } = await import("../worker/retailers.js");
+  const row = {
+    title: "Tea",
+    link: "https://www.amazon.in/Tea/dp/B012345678",
+    extensions: ["₹220"],
+  };
+  assert.equal(
+    indexedOffers({ organic_results: [row] }, "Amazon")[0].price,
+    22000,
+  );
+  for (const extensions of [
+    ["₹5/month"],
+    ["₹10", "₹200"],
+    ["₹10 - ₹50"],
+    ["$200"],
+    ["₹0"],
+  ])
+    assert.equal(
+      indexedOffers({ organic_results: [{ ...row, extensions }] }, "Amazon")
+        .length,
+      0,
+    );
 });

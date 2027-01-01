@@ -7,8 +7,8 @@ export function ShoppingNotice({ t }) {
   return endpoint?.startsWith("https://") ? (
     <small>
       {t(
-        "Shopping searches send the product name or barcode to SerpApi. Results may be reused for 15 minutes.",
-        "खोज के लिए उत्पाद का नाम या बारकोड SerpApi को भेजा जाता है। परिणाम 15 मिनट तक दोबारा दिख सकते हैं।",
+        "SerpApi receives the product name or barcode. Checking Amazon and Flipkart can use up to three searches in total. Results may be reused for 15 minutes.",
+        "खोज के लिए उत्पाद का नाम या बारकोड SerpApi को भेजा जाता है। कुल तीन खोज तक लग सकती हैं। परिणाम 15 मिनट तक दोबारा दिख सकते हैं।",
       )}
     </small>
   ) : null;
@@ -96,12 +96,12 @@ export function Shopping({
             )}
       </p>
     );
-  if (!result.rows?.length)
-    return <p>{t("No INR listings found.", "रुपये में कोई कीमत नहीं मिली।")}</p>;
+
   return (
     <section>
       <h3>
-        Google Shopping · {new Date(result.checked).toLocaleTimeString("en-IN")}
+        Google Shopping + Google Search ·{" "}
+        {new Date(result.checked).toLocaleTimeString("en-IN")}
       </h3>
       <small>
         {result.searchPin
@@ -119,6 +119,21 @@ export function Shopping({
           "SerpApi के संभावित परिणाम। पैक, पिन, शुल्क और स्टॉक जाँचें। सही पैक की पुष्टि करके कुल में जोड़ें।",
         )}
       </p>
+      {Object.entries(result.checks || {}).map(([store, status]) =>
+        status === "indexed" ? null : (
+          <p key={store}>
+            {store} ·{" "}
+            {status === "quota"
+              ? t("Search quota reached", "खोज सीमा पूरी हुई")
+              : status === "empty"
+                ? t("No INR price found", "कीमत नहीं मिली")
+                : t("Search unavailable", "खोज उपलब्ध नहीं है")}
+          </p>
+        ),
+      )}
+      {!result.rows.length && (
+        <p>{t("No INR listings found.", "रुपये में कोई कीमत नहीं मिली।")}</p>
+      )}
       {rankOffers(result.rows, query, size, unit).map((r, i) => (
         <div key={i} className="shopping-row">
           <a
@@ -131,6 +146,14 @@ export function Shopping({
               {r.source} · {money(r.price)} ↗
             </strong>
             <span>{r.title}</span>
+            {r.indexed && (
+              <small>
+                {t(
+                  "Google indexed price · May be outdated. Verify at the store.",
+                  "Google पर दर्ज कीमत पुरानी हो सकती है। दुकान पर जाँचें।",
+                )}
+              </small>
+            )}
             {r.delivery && (
               <small>
                 {r.delivery} · {t("Check PIN at checkout", "चेकआउट पर पिन जाँचें")}
