@@ -1265,3 +1265,14 @@ dialog summary {
 .shopping-row button[aria-pressed="true"] {
   color: #08724b;
 }
+.pack-status {
+  display: block;
+  color: #635e76;
+  font-weight: 650;
+}
+.pack-status.same {
+  color: #147150;
+}
+.pack-status.different {
+  color: #98410a;
+}

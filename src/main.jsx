@@ -1688,6 +1688,7 @@ function Compare({ user, draft, t, l, close, toast, watch, pin, d, commit }) {
   const [fees, setFees] = state(
     Object.fromEntries(activeShops.map((s) => [s.name, s.fee / 100])),
   );
+  const [submitted, submitQuery] = state(draft.name);
   const [source, setSource] = state(null);
   const [status, setStatus] = state("");
   effect(() => {
@@ -1819,7 +1820,11 @@ function Compare({ user, draft, t, l, close, toast, watch, pin, d, commit }) {
             required
             maxLength="140"
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => {
+              setName(e.target.value);
+              setConfirmed([]);
+              setValues({});
+            }}
           />
           <button
             type="button"
@@ -1905,15 +1910,35 @@ function Compare({ user, draft, t, l, close, toast, watch, pin, d, commit }) {
             {unitName}
           </p>
         )}
-        {name === draft.name || name === source?.title ? (
+        {name === submitted || name === source?.title ? (
           <Shopping
+            size={size}
+            unit={unit}
             select={select}
             selected={selected}
             user={user}
             t={t}
-            query={/^\d{8,14}$/.test(name) && status !== "missing" ? "" : name}
+            query={
+              name === draft.name &&
+              /^\d{8,14}$/.test(name) &&
+              status !== "missing"
+                ? ""
+                : name
+            }
           />
-        ) : null}
+        ) : (
+          <button
+            type="button"
+            className="secondary"
+            disabled={!clean(name)}
+            onClick={() => {
+              setName(clean(name));
+              submitQuery(clean(name));
+            }}
+          >
+            {t("Search updated name", "बदला हुआ नाम खोजें")}
+          </button>
+        )}
         {chosen.map((o) => (
           <div key={o.shop}>
             <b>

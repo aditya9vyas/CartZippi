@@ -1,3 +1,4 @@
+import { rankOffers } from "./pack";
 import React, { useState, useEffect } from "react";
 import { money } from "./core";
 const endpoint = import.meta.env.VITE_SHOPPING_ENDPOINT;
@@ -12,7 +13,7 @@ export function ShoppingNotice({ t }) {
     </small>
   ) : null;
 }
-export function Shopping({ query, user, t, select, selected }) {
+export function Shopping({ query, user, t, select, selected, size, unit }) {
   const [result, set] = useState(null);
   useEffect(() => {
     if (!endpoint?.startsWith("https://") || !query) return;
@@ -95,21 +96,27 @@ export function Shopping({ query, user, t, select, selected }) {
           "SerpApi के संभावित परिणाम। पैक, पिन, शुल्क और स्टॉक जाँचें। सही पैक की पुष्टि करके कुल में जोड़ें।",
         )}
       </p>
-      {[...result.rows]
-        .sort((a, b) => a.price - b.price)
-        .map((r, i) => (
-          <div key={i} className="shopping-row">
-            <a
-              className="cz-result"
-              href={r.url}
-              target="_blank"
-              rel="noreferrer"
-            >
-              <strong>
-                {r.source} · {money(r.price)} ↗
-              </strong>
-              <span>{r.title}</span>
-            </a>
+      {rankOffers(result.rows, query, size, unit).map((r, i) => (
+        <div key={i} className="shopping-row">
+          <a
+            className="cz-result"
+            href={r.url}
+            target="_blank"
+            rel="noreferrer"
+          >
+            <strong>
+              {r.source} · {money(r.price)} ↗
+            </strong>
+            <span>{r.title}</span>
+          </a>
+          <small className={"pack-status " + r.match}>
+            {r.match === "same"
+              ? t("Size matches · Check variant", "माप समान · प्रकार जाँचें")
+              : r.match === "different"
+                ? t("Different pack · Excluded", "अलग पैक · शामिल नहीं")
+                : t("Check pack size", "पैक का माप जाँचें")}
+          </small>
+          {(r.match !== "different" || selected(r)) && (
             <button
               type="button"
               className="link"
@@ -120,8 +127,9 @@ export function Shopping({ query, user, t, select, selected }) {
                 ? t("Included · Remove", "शामिल · हटाएँ")
                 : t("Same pack · Use price", "एक ही पैक · कीमत चुनें")}
             </button>
-          </div>
-        ))}
+          )}
+        </div>
+      ))}
     </section>
   );
 }

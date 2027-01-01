@@ -22,7 +22,13 @@ try {
             checked: Date.now(),
             rows: [
               {
-                title: "Different pack",
+                title: "Hauser XO Pack of 10",
+                price: 50,
+                source: "Multipack Store",
+                url: "https://example.com/ten",
+              },
+              {
+                title: "Hauser XO Blue",
                 price: 100,
                 source: "Sample retailer",
                 url: "https://example.com",
@@ -58,6 +64,15 @@ try {
     await p.getByPlaceholder("₹", { exact: true }).fill("12");
     await p.getByText(/Save online ₹2 /).waitFor();
     if (pilot) {
+      await p.getByText("Different pack · Excluded").waitFor();
+      assert.equal(
+        await p
+          .locator(".shopping-row")
+          .filter({ hasText: "Multipack Store" })
+          .locator("button")
+          .count(),
+        0,
+      );
       await btn("Same pack · Use price").click();
       await p.getByText(/Save online ₹11 /).waitFor();
       await btn("Included · Remove").click();
